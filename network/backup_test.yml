@@ -1,0 +1,119 @@
+- name: Verify Network Security Compliance for Cisco Devices
+  hosts: iosxr
+  gather_facts: false
+
+  tasks:
+    # This task will backup the configuration
+    - name: Backup cisco ios configuration
+      register: config_output
+      cisco.iosxr.iosxr_config:
+        backup: true
+        backup_options:
+          dir_path: /tmp/
+          filename: "{{ inventory_hostname }}.cfg"
+
+    - name: Debug config_output
+      debug:
+        var: config_output
+
+    # This task removes the Current configuration... from the top of IOS routers show run
+    - name: Remove non config lines - regexp
+      delegate_to: localhost
+      register: stripped_config
+      ansible.builtin.lineinfile:
+        path: "{{ config_output.backup_path }}"
+        line: "Building configuration..."
+        state: absent
+
+    - name: Debug stripped_config
+      debug:
+        var: stripped_config
+
+    - name: Stuff to delegate to localhost
+      delegate_to: localhost
+      vars:
+        hash_changed: false
+      block:
+        - name: Check if network_backup_test directory exists
+          ansible.builtin.file:
+            path: /tmp/source/network_backup_test
+            state: directory
+            mode: '0755'
+          register: backup_directory
+          run_once: true
+          delegate_to: localhost
+          no_log: false
+
+        - name: Debug backup_directory
+          ansible.builtin.debug:
+            var: backup_directory
+
+        # - name: Retrieve a repository from a distant location and make it available locally
+        #   ansible.scm.git_retrieve:
+        #     origin:
+        #       url: "https://github.com/taruch/network_backup_test.git"
+        #       token: "{{ password }}"
+        #     parent_directory: "/tmp/source/"
+        #   register: repository
+
+        - name: Clone Git Repository
+          when: backup_directory.changed == True
+          ansible.builtin.command: "git clone https://truch:{{ git_password }}@github.com/taruch/network_backup_test.git"
+          args:
+            chdir: /tmp/source/
+          run_once: true
+          no_log: false
+
+        # If backup directory is present issue git pull
+        - name: Pull Git Repository
+          when: backup_directory.changed == False
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/git
+              - pull
+          args:
+            chdir: /tmp/source/network_backup_test
+          run_once: true
+          no_log: false
+
+        # Create backup directory
+        - name: Create backup directory
+          register: backup_dir
+          ansible.builtin.file:
+            path: "/tmp/source/network_backup_test/{{ inventory_hostname }}"
+            state: directory
+
+        - name: Debug backup_dir changed
+          debug:
+            var: backup_dir.changed
+
+        - name: Get stats of the configuration file
+          when: backup_dir.changed == False
+          register: config_file
+          ansible.builtin.stat:
+            path: "/tmp/{{ inventory_hostname }}.cfg"
+            checksum_algorithm: sha256
+
+        - name: Compare Hash files
+          delegate_to: localhost
+          when: backup_dir.changed == False
+          ansible.builtin.set_fact:
+            hash_changed: "{{ config_file.stat.checksum != lookup('file', '/tmp/source/network_backup_test/' + inventory_hostname + '/hash.sha256') | default('') }}"
+
+        # Encryption Section
+        - name: Encrypt configuration file using AES
+          when: hash_changed == True
+          register: encrypt_result
+          ignore_errors: true
+          ansible.builtin.command: >
+            openssl enc -aes-256-cbc -salt -k "{{ encryption_password }}" -out "/tmp/source/network_backup_test/{{ inventory_hostname }}/config.txt.aes"
+          args:
+            stdin: "{{ lookup('file', '/tmp/' + inventory_hostname + '.cfg') }}"
+
+        # Hashing Section
+        - name: Save hash to file
+          when: hash_changed == True
+          ansible.builtin.copy:
+            content: "{{ config_file.stat.checksum }}"
+            dest: "/tmp/source/network_backup_test/{{ inventory_hostname }}/hash.sha256"
+          when: encrypt_result is success and hash_changed == True

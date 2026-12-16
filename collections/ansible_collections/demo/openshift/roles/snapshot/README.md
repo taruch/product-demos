@@ -1,8 +1,8 @@
 # demo.openshift.snapshot
 
-Create and restore OpenShift Virtualization (KubeVirt) VM snapshots for hosts selected from inventory.
+Create, restore and delete OpenShift Virtualization (KubeVirt) VM snapshots for hosts selected from inventory.
 
-Set `snapshot_operation` to `create` or `restore` before including the role -- that value selects which task file runs for each VM.
+Set `snapshot_operation` to `create`, `restore` or `delete` before including the role -- that value selects which task file runs for each VM.
 
 ```yaml
 - name: Snapshot CNV VMs
@@ -14,7 +14,7 @@ Set `snapshot_operation` to `create` or `restore` before including the role -- t
     vm_namespace: openshift-cnv
 ```
 
-Inventory hostnames are expected in the APD CNV form `<namespace>-<vm name>` (for example `openshift-cnv-rhel9`). The role strips the `vm_namespace-` prefix before calling the KubeVirt APIs. On create, the VM is stopped if running, a `VirtualMachineSnapshot` is taken, then the VM is restarted if it was previously running; the snapshot name is exported with `ansible.builtin.set_stats` for AAP job artifacts. On restore, the latest snapshot for each VM is applied via `VirtualMachineRestore`.
+Inventory hostnames are expected in the APD CNV form `<namespace>-<vm name>` (for example `openshift-cnv-rhel9`). The role strips the `vm_namespace-` prefix before calling the KubeVirt APIs. On create, the VM is stopped if running, a `VirtualMachineSnapshot` is taken, then the VM is restarted if it was previously running; the snapshot name is exported with `ansible.builtin.set_stats` for AAP job artifacts. On restore, the latest snapshot for each VM is applied via `VirtualMachineRestore`. On delete, each VM's snapshots are removed, either one named snapshot (`snapshot_name`) or all but the newest `snapshot_keep`.
 
 Repo playbook: [`openshift/cnv/snapshot.yml`](../../../../../../openshift/cnv/snapshot.yml).
 
@@ -28,13 +28,15 @@ Repo playbook: [`openshift/cnv/snapshot.yml`](../../../../../../openshift/cnv/sn
 
 ## Role Variables
 
-This role has no `defaults/main.yml`; callers must supply the variables below.
+This role has no `defaults/main.yml`; callers must supply the required variables below.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `snapshot_operation` | required | `create` or `restore` -- selects `tasks/create.yml` or `tasks/restore.yml` |
+| `snapshot_operation` | required | `create`, `restore` or `delete` -- selects `tasks/<operation>.yml` |
 | `snapshot_hosts` | required | Ansible host pattern (or inventory group expression) of VMs to act on; typically the survey `_hosts` value |
 | `vm_namespace` | required | OpenShift namespace that owns the VirtualMachine objects |
+| `snapshot_name` | `""` | `delete` only: delete just this snapshot. Blank = use `snapshot_keep` |
+| `snapshot_keep` | `0` | `delete` only: keep this many of each VM's newest snapshots and delete the rest. `0` deletes all |
 
 ## Entry points
 
@@ -44,6 +46,7 @@ The role always runs `tasks/main.yml`, which includes one of the files below bas
 | --- | --- |
 | `create` | Stop each VM if running, create a `VirtualMachineSnapshot`, restart if needed, and export `restore_snapshot_name` via `set_stats`. |
 | `restore` | Stop each VM if running, restore from the latest matching `VirtualMachineSnapshot`, and restart if needed. |
+| `delete` | Delete each VM's snapshots: the one named `snapshot_name`, or all but the newest `snapshot_keep`. The VM keeps running. |
 
 ## License
 

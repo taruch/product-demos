@@ -174,6 +174,51 @@ controller_templates:
     credentials:
       - OpenShift Credential
 
+  - name: OpenShift | CNV | Delete VM Snapshots
+    description: Delete VM snapshots, either one named snapshot or all but the newest N per VM.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/snapshot.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    extra_vars:
+      snapshot_operation: delete
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: Server Name or Pattern
+          type: text
+          variable: _hosts
+          default: "openshift-cnv-rhel*"
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Snapshots to keep (newest)
+          question_description: Keep this many of each VM's newest snapshots and delete the rest. 0 deletes all.
+          type: integer
+          variable: snapshot_keep
+          default: 0
+          min: 0
+          max: 100
+          required: true
+        - question_name: Snapshot name
+          question_description: Optional. Delete only this snapshot; overrides 'Snapshots to keep'.
+          type: text
+          variable: snapshot_name
+          max: 253
+          required: false
+    credentials:
+      - OpenShift Credential
+
   - name: OpenShift | CNV | Delete VM
     labels:
       - openshift
@@ -363,6 +408,262 @@ controller_templates:
           required: true
     credentials:
       - OpenShift Credential
+
+  - name: OpenShift | CNV | Power On/Off/Restart
+    description: Start, stop, restart or force-stop a VM.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/power.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Power action
+          question_description: force-stop skips the guest shutdown (grace period 0) and also frees a VM stuck stopping.
+          type: multiplechoice
+          variable: power_action
+          choices:
+            - start
+            - stop
+            - restart
+            - force-stop
+          required: true
+    credentials:
+      - OpenShift Credential
+
+  - name: OpenShift | CNV | Clone VM
+    description: Clone a VM within its namespace (requires snapshot-capable storage).
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/clone.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: Source VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: New VM name
+          question_description: Lowercase letters, digits and '-'. Created in the same namespace.
+          type: text
+          variable: clone_name
+          max: 63
+          required: true
+        - question_name: Start the clone?
+          question_description: The guest OS identity is copied as-is; leave stopped to avoid hostname/registration clashes.
+          type: multiplechoice
+          variable: start_clone
+          choices:
+            - "no"
+            - "yes"
+          default: "no"
+          required: true
+    credentials:
+      - OpenShift Credential
+
+  - name: OpenShift | CNV | Schedule CPU/Memory Increase
+    description: Schedule a one-time run of 'OpenShift | CNV | Add CPU/Memory', with an optional scheduled revert to the current size.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/schedule_cpu_memory.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Target vCPU count
+          question_description: Blank = no change. Must be a multiple of cores x threads (VMs from Create RHEL VM have 4 cores).
+          type: integer
+          variable: vm_cpu_count
+          min: 1
+          max: 512
+          required: false
+        - question_name: Target memory (GiB)
+          question_description: Blank = no change.
+          type: integer
+          variable: vm_memory_gib
+          min: 1
+          max: 4096
+          required: false
+        - question_name: InstanceType (InstanceType-based VMs only)
+          question_description: e.g. u1.large. Leave blank for custom-sized VMs.
+          type: text
+          variable: vm_instancetype
+          required: false
+        - question_name: Restart the VM if the change can't be applied live?
+          question_description: If 'no', the change is saved and takes effect at the next restart.
+          type: multiplechoice
+          variable: restart_if_required
+          choices:
+            - "no"
+            - "yes"
+          default: "no"
+          required: true
+        - question_name: Run at (YYYY-MM-DD HH:MM)
+          type: text
+          variable: schedule_datetime
+          min: 16
+          max: 16
+          required: true
+        - question_name: Revert to current size at (YYYY-MM-DD HH:MM, optional)
+          question_description: Creates a second schedule that puts the VM back to the size it has now. Blank = no revert.
+          type: text
+          variable: revert_datetime
+          min: 0
+          max: 16
+          required: false
+        - question_name: Timezone
+          type: multiplechoice
+          variable: schedule_timezone
+          choices: &schedule_timezones
+            - America/New_York
+            - America/Chicago
+            - America/Denver
+            - America/Los_Angeles
+            - UTC
+            - Europe/London
+            - Europe/Berlin
+            - Asia/Kolkata
+            - Asia/Tokyo
+            - Australia/Sydney
+          default: America/New_York
+          required: true
+    credentials:
+      - AAP Credential
+      - OpenShift Credential  # reads the VM's current size for the revert
+
+  - name: OpenShift | CNV | Schedule Snapshots
+    description: Create, update or remove a recurring schedule of 'OpenShift | CNV | Create VM Snapshots', with optional retention.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/schedule_snapshots.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: Action
+          question_description: create also updates an existing schedule for the same pattern and namespace.
+          type: multiplechoice
+          variable: schedule_action
+          choices:
+            - create
+            - remove
+          default: create
+          required: true
+        - question_name: Server Name or Pattern
+          type: text
+          variable: _hosts
+          default: "openshift-cnv-rhel*"
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: First run at (YYYY-MM-DD HH:MM)
+          question_description: Required for create. Weekly schedules repeat on this weekday.
+          type: text
+          variable: schedule_datetime
+          min: 0
+          max: 16
+          required: false
+        - question_name: Frequency
+          type: multiplechoice
+          variable: schedule_frequency
+          choices:
+            - hourly
+            - daily
+            - weekly
+          default: daily
+          required: true
+        - question_name: Number of runs
+          question_description: Blank = runs until the schedule is removed.
+          type: integer
+          variable: schedule_count
+          min: 1
+          max: 1000
+          required: false
+        - question_name: Timezone
+          type: multiplechoice
+          variable: schedule_timezone
+          choices: *schedule_timezones
+          default: America/New_York
+          required: true
+        - question_name: Snapshots to keep per VM
+          question_description: Adds a retention schedule that deletes all but the newest N snapshots. 0 = no retention.
+          type: integer
+          variable: snapshot_retention
+          default: 0
+          min: 0
+          max: 100
+          required: true
+        - question_name: Retention delay (minutes after each snapshot run)
+          type: integer
+          variable: retention_offset_minutes
+          default: 30
+          min: 1
+          max: 720
+          required: true
+    credentials:
+      - AAP Credential
 
   - name: OpenShift | CNV | Patch
     labels:

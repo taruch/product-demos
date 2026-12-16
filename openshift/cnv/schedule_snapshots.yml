@@ -1,0 +1,147 @@
+---
+# Creates (or updates/removes) a recurring AAP schedule that runs "Create VM Snapshots"
+# for a host pattern, plus an optional retention schedule that runs "Delete VM Snapshots"
+# a few minutes later to keep only the newest N snapshots per VM.
+# Needs the AAP Credential (injects CONTROLLER_* env vars).
+- name: Schedule recurring OpenShift Virtualization VM snapshots
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    snapshot_create_template: "OpenShift | CNV | Create VM Snapshots"
+    snapshot_delete_template: "OpenShift | CNV | Delete VM Snapshots"
+    snapshot_template_org: "Ansible Product Demos (APD)"
+    schedule_action: create           # create | remove
+    schedule_datetime: ""             # first run, "YYYY-MM-DD HH:MM" local to schedule_timezone
+    schedule_frequency: daily         # hourly | daily | weekly
+    schedule_count: ""                # number of runs; blank = no end
+    schedule_timezone: "America/New_York"
+    snapshot_retention: 0             # keep newest N per VM; 0 = no retention schedule
+    retention_offset_minutes: 30      # how long after each snapshot run retention runs
+
+  tasks:
+    - name: Validate common inputs
+      ansible.builtin.assert:
+        that:
+          - schedule_action in ['create', 'remove']
+          - _hosts | default('') | trim | length > 0
+          - vm_namespace | default('') | trim | length > 0
+        fail_msg: "Need schedule_action (create/remove), _hosts and vm_namespace."
+        quiet: true
+
+    - name: Set schedule names
+      ansible.builtin.set_fact:
+        # Names are fixed per namespace + host pattern, so re-running updates instead of duplicating.
+        _snap_name: "Snapshots {{ vm_namespace | trim }}/{{ _hosts | trim }}"
+        _retention_name: "Snapshot retention {{ vm_namespace | trim }}/{{ _hosts | trim }}"
+
+    - name: Remove snapshot schedules
+      when: schedule_action == 'remove'
+      block:
+        - name: Delete snapshot schedule
+          ansible.controller.schedule:
+            name: "{{ _snap_name }}"
+            unified_job_template: "{{ snapshot_create_template }}"
+            organization: "{{ snapshot_template_org }}"
+            state: absent
+
+        - name: Delete retention schedule
+          ansible.controller.schedule:
+            name: "{{ _retention_name }}"
+            unified_job_template: "{{ snapshot_delete_template }}"
+            organization: "{{ snapshot_template_org }}"
+            state: absent
+
+        - name: Report removal
+          ansible.builtin.debug:
+            msg: "Removed schedules '{{ _snap_name }}' and '{{ _retention_name }}' (if they existed)."
+
+    - name: Create or update snapshot schedules
+      when: schedule_action == 'create'
+      block:
+        - name: Validate schedule inputs
+          ansible.builtin.assert:
+            that:
+              - schedule_datetime | trim is match('^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$')
+              - schedule_frequency in ['hourly', 'daily', 'weekly']
+              - schedule_count | default('', true) | string | trim is match('^\d*$')
+              - snapshot_retention | int >= 0
+              - retention_offset_minutes | int >= 1
+              - schedule_frequency != 'hourly' or retention_offset_minutes | int < 60
+            fail_msg: >-
+              Need schedule_datetime as "YYYY-MM-DD HH:MM", frequency hourly/daily/weekly,
+              a whole-number count (or blank), and a retention offset under 60 minutes for hourly schedules.
+            quiet: true
+
+        # Weekly runs repeat on the weekday of the first run.
+        - name: Build schedules
+          vars:
+            # Task vars are rendered to strings, so convert the datetime where it's used.
+            _start_fmt: "{{ (schedule_datetime | trim | to_datetime('%Y-%m-%d %H:%M')).strftime('%Y%m%dT%H%M00') }}"
+            _start_epoch: "{{ (schedule_datetime | trim | to_datetime('%Y-%m-%d %H:%M')).strftime('%s') }}"
+            # The offset is added in epoch seconds and formatted back in the same (local) zone; TZID still applies.
+            _retention_epoch: "{{ (_start_epoch | int) + (retention_offset_minutes | int) * 60 }}"
+            _count: "{{ ';COUNT=' ~ (schedule_count | int) if schedule_count | default('', true) | string | trim | length > 0 else '' }}"
+            _rule: "RRULE:FREQ={{ schedule_frequency | upper }};INTERVAL=1{{ _count }}"
+          ansible.builtin.set_fact:
+            _snap_rrule: "DTSTART;TZID={{ schedule_timezone }}:{{ _start_fmt }} {{ _rule }}"
+            _retention_rrule: "DTSTART;TZID={{ schedule_timezone }}:{{ '%Y%m%dT%H%M00' | strftime(_retention_epoch | int) }} {{ _rule }}"
+            _snap_data:
+              _hosts: "{{ _hosts | trim }}"
+              vm_namespace: "{{ vm_namespace | trim }}"
+
+        - name: Create or update snapshot schedule on "{{ snapshot_create_template }}"
+          ansible.controller.schedule:
+            name: "{{ _snap_name }}"
+            description: "Created by OpenShift | CNV | Schedule Snapshots"
+            unified_job_template: "{{ snapshot_create_template }}"
+            organization: "{{ snapshot_template_org }}"
+            rrule: "{{ _snap_rrule }}"
+            extra_data: "{{ _snap_data }}"
+            enabled: true
+            state: present
+
+        - name: Read back snapshot schedule
+          ansible.builtin.set_fact:
+            _snap_sched: >-
+              {{ query('ansible.controller.controller_api', 'schedules',
+                       query_params={'name': _snap_name}) | first }}
+
+        - name: Remove schedule and fail if it will never run
+          when: _snap_sched.next_run is none
+          block:
+            - name: Delete schedule that will never run
+              ansible.controller.schedule:
+                name: "{{ _snap_name }}"
+                unified_job_template: "{{ snapshot_create_template }}"
+                organization: "{{ snapshot_template_org }}"
+                state: absent
+
+            - name: Fail with explanation
+              ansible.builtin.fail:
+                msg: >-
+                  The schedule starting {{ schedule_datetime }} {{ schedule_timezone }} has no future runs
+                  (all {{ schedule_count }} runs are in the past). Pick a later start or a larger count.
+
+        - name: Create or update retention schedule on "{{ snapshot_delete_template }}"
+          ansible.controller.schedule:
+            name: "{{ _retention_name }}"
+            description: "Created by OpenShift | CNV | Schedule Snapshots (retention)"
+            unified_job_template: "{{ snapshot_delete_template }}"
+            organization: "{{ snapshot_template_org }}"
+            rrule: "{{ _retention_rrule }}"
+            extra_data: "{{ _snap_data | combine({'snapshot_keep': snapshot_retention | int}) }}"
+            enabled: true
+            state: "{{ 'present' if snapshot_retention | int > 0 else 'absent' }}"
+
+        - name: Report schedules
+          ansible.builtin.debug:
+            msg:
+              - >-
+                '{{ _snap_name }}': {{ schedule_frequency }} snapshots of '{{ _hosts | trim }}' in {{ vm_namespace | trim }},
+                next run {{ _snap_sched.next_run }} (UTC){{ ', ' ~ schedule_count ~ ' runs total' if schedule_count | default('', true) | string | trim | length > 0 else '' }}.
+              - >-
+                {{ "'" ~ _retention_name ~ "': keeps the newest " ~ snapshot_retention ~ " snapshot(s) per VM, "
+                   ~ retention_offset_minutes ~ " minutes after each snapshot run."
+                   if snapshot_retention | int > 0 else 'No retention schedule (snapshots accumulate).' }}
+              - "Manage under Templates > {{ snapshot_create_template }} > Schedules."

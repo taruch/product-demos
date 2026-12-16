@@ -1,0 +1,93 @@
+---
+- name: Clone an OpenShift Virtualization VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    clone_name: ""                # name of the new VM (same namespace as source)
+    vm_name: ""                   # name of the source VM
+    vm_namespace: openshift-cnv   # namespace of the source VM
+    clone_api_version: clone.kubevirt.io/v1beta1  # v1alpha1 on older clusters
+    clone_timeout: 1800
+    start_clone: "no"             # whether to start the clone after creation
+    # Starting the clone right away, on the same network as a running source, can
+    # cause hostname collisions and duplicate registrations. Leaving it stopped lets
+    # someone fix it first, or it can simply sit as a cold copy.
+
+  tasks:
+    - name: Validate inputs
+      ansible.builtin.assert:
+        that:
+          - clone_name | trim | length > 0
+          - clone_name | trim is match('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')
+        fail_msg: "clone_name must be a valid DNS-1123 label (lowercase letters, digits, '-')."
+        quiet: true
+
+    - name: Get source VM
+      ansible.builtin.include_tasks: tasks/get_vm.yml
+
+    - name: Check target name is free
+      kubernetes.core.k8s_info:
+        api_version: kubevirt.io/v1
+        kind: VirtualMachine
+        name: "{{ clone_name | trim }}"
+        namespace: "{{ vm_namespace }}"
+      register: _existing
+      failed_when: _existing.resources | length > 0
+
+    # Omitting newMacAddresses/newSMBiosSerial makes KubeVirt generate fresh values for the clone.
+    - name: Create VirtualMachineClone
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: "{{ clone_api_version }}"
+          kind: VirtualMachineClone
+          metadata:
+            name: "{{ clone_name | trim }}-clone-{{ now(utc=true).strftime('%Y%m%d%H%M%S') }}"
+            namespace: "{{ vm_namespace }}"
+          spec:
+            source:
+              apiGroup: kubevirt.io
+              kind: VirtualMachine
+              name: "{{ vm_name }}"
+            target:
+              apiGroup: kubevirt.io
+              kind: VirtualMachine
+              name: "{{ clone_name | trim }}"
+      register: _clone
+
+    - name: Wait for clone to finish
+      kubernetes.core.k8s_info:
+        api_version: "{{ clone_api_version }}"
+        kind: VirtualMachineClone
+        name: "{{ _clone.result.metadata.name }}"
+        namespace: "{{ vm_namespace }}"
+      register: _clone_status
+      until: (_clone_status.resources[0].status.phase | default('')) in ['Succeeded', 'Failed']
+      retries: "{{ ((clone_timeout | int) / 15) | int }}"
+      delay: 15
+
+    - name: Fail if clone failed
+      ansible.builtin.fail:
+        msg: >-
+          Clone failed: {{ _clone_status.resources[0].status.conditions | default([])
+          | map(attribute='message', default='') | select | join('; ') }}
+      when: _clone_status.resources[0].status.phase == 'Failed'
+
+    # vm_name is a survey extra var and can't be overridden, so address the clone by clone_name.
+    # run_strategy Always also clears the deprecated spec.running if it was copied from the source.
+    - name: Start the clone
+      when: start_clone | bool
+      redhat.openshift_virtualization.kubevirt_vm:
+        name: "{{ clone_name | trim }}"
+        namespace: "{{ vm_namespace }}"
+        run_strategy: Always
+        wait: true
+        wait_timeout: 600
+
+    - name: Report result
+      ansible.builtin.debug:
+        msg: >-
+          Cloned {{ vm_namespace }}/{{ vm_name }} to {{ vm_namespace }}/{{ clone_name | trim }}.
+          Guest identity (hostname, static IPs, registrations) is copied as-is; reconfigure before
+          running both VMs on the same network.

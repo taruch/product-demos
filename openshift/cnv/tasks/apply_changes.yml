@@ -35,4 +35,4 @@
          else 'Changes applied live (no restart needed).' if not vm_restart_required | bool
          else 'VM restarted to apply changes.' if restart_if_required | default(false) | bool
          else 'Changes saved, but KubeVirt reports RestartRequired. Re-run with restart_if_required=yes '
-              ~ 'or restart the VM during a maintenance window.' }}
+              ~ 'or run OpenShift | CNV | Power On/Off/Restart during a maintenance window.' }}

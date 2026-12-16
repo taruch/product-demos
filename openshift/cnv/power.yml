@@ -1,0 +1,37 @@
+---
+- name: Power operations for an OpenShift Virtualization VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    power_action: ""  # start | stop | restart | force-stop
+
+  tasks:
+    - name: Validate power action
+      ansible.builtin.assert:
+        that: power_action in ['start', 'stop', 'restart', 'force-stop']
+        fail_msg: "power_action must be start, stop, restart or force-stop."
+        quiet: true
+
+    # kubevirt_vm would create an empty VM if the name were wrong, so check it exists first.
+    - name: Get VM
+      ansible.builtin.include_tasks: tasks/get_vm.yml
+
+    - name: Restart VM
+      when: power_action == 'restart'
+      ansible.builtin.include_tasks: tasks/restart_vm.yml
+
+    # A VM that's already started or stopped reports "ok", not "changed".
+    - name: Start or stop VM
+      when: power_action != 'restart'
+      redhat.openshift_virtualization.kubevirt_vm:
+        name: "{{ vm_name }}"
+        namespace: "{{ vm_namespace }}"
+        state: "{{ 'started' if power_action == 'start' else 'stopped' }}"
+        grace_period_seconds: "{{ 0 if power_action == 'force-stop' else omit }}"  # 0 also frees a VM stuck stopping
+        wait: true
+        wait_timeout: 600
+
+    - name: Report result
+      ansible.builtin.debug:
+        msg: "{{ power_action }} on {{ vm_namespace }}/{{ vm_name }} complete (was {{ vm_status }})."

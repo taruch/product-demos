@@ -1,6 +1,6 @@
 ---
 # parameters
-# snapshot_opeation: <create/restore>
+# snapshot_operation: <create/restore/delete>
 - name: Show hostnames we care about
   ansible.builtin.debug:
     msg: "About to {{ snapshot_operation }} snapshot(s) for the following hosts:

@@ -29,6 +29,11 @@ This category of demos shows examples of OpenShift operations and management wit
 | [**CNV — Add storage**](docs/openshift-cnv-add-disk.md) | Add a new blank disk or an existing PVC to a VM, hot-plugging into running VMs. |
 | [**CNV — Add CPU/Memory**](docs/openshift-cnv-cpu-memory.md) | Change a VM's vCPU count and/or memory, live when possible or with an optional restart. |
 | [**CNV — Remote Console access**](docs/openshift-cnv-remote-console.md) | Grant or revoke a user's VNC/serial console access to a single VM. |
+| [**CNV — Power On/Off/Restart**](docs/openshift-cnv-power.md) | Start, stop, restart or force-stop a VM. |
+| [**CNV — Clone VM**](docs/openshift-cnv-clone-vm.md) | Clone a VM to a new VM in the same namespace, optionally starting it. |
+| [**CNV — Delete VM Snapshots**](docs/openshift-cnv-delete-snapshots.md) | Delete VM snapshots by host pattern, either one named snapshot or all but the newest N. |
+| [**CNV — Schedule CPU/Memory Increase**](docs/openshift-cnv-schedule-cpu-memory.md) | Schedule a one-time CPU/memory change for later, with an optional scheduled revert. |
+| [**CNV — Schedule Snapshots**](docs/openshift-cnv-schedule-snapshots.md) | Recurring VM snapshots on an AAP schedule, with optional retention. |
 | [**CNV — Delete VM**](docs/openshift-cnv-delete-vm.md) | Delete virtual machines in OpenShift CNV by host string pattern. |
 | [**Dev Spaces**](docs/openshift-dev-spaces.md) | Install and deploy Red Hat OpenShift Dev Spaces for cloud-based development environments. |
 | [**GitLab**](docs/openshift-gitlab.md) | Install and deploy GitLab on an OpenShift cluster. |

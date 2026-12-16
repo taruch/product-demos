@@ -1,0 +1,43 @@
+---
+# Deletes snapshots of one VM (item). Only snapshots taken of this VM are considered.
+#   snapshot_name: delete only this snapshot (blank = use snapshot_keep)
+#   snapshot_keep: keep this many of the newest snapshots, delete the rest (default 0 = delete all)
+- name: List snapshots
+  kubernetes.core.k8s_info:
+    api_version: snapshot.kubevirt.io/v1alpha1
+    kind: VirtualMachineSnapshot
+    namespace: "{{ vm_namespace }}"
+  register: snapshot_list
+
+- name: Select snapshots to delete for {{ item }}
+  vars:
+    _vm_snaps: >-
+      {{ snapshot_list.resources | selectattr('spec.source.name', 'equalto', item)
+         | sort(attribute='metadata.creationTimestamp', reverse=true) | list }}
+  ansible.builtin.set_fact:
+    snapshot_delete_targets: >-
+      {{ (_vm_snaps | selectattr('metadata.name', 'equalto', snapshot_name | trim) | list)
+         if snapshot_name | default('') | trim | length > 0
+         else _vm_snaps[snapshot_keep | default(0) | int:] }}
+    snapshot_kept: >-
+      {{ [] if snapshot_name | default('') | trim | length > 0
+         else _vm_snaps[:snapshot_keep | default(0) | int] | map(attribute='metadata.name') | list }}
+
+- name: Delete VirtualMachineSnapshot
+  kubernetes.core.k8s:
+    state: absent
+    api_version: snapshot.kubevirt.io/v1alpha1
+    kind: VirtualMachineSnapshot
+    name: "{{ snapshot_target.metadata.name }}"
+    namespace: "{{ vm_namespace }}"
+    wait: true
+  loop: "{{ snapshot_delete_targets }}"
+  loop_control:
+    loop_var: snapshot_target
+    label: "{{ snapshot_target.metadata.name }}"
+
+- name: Output deleted snapshots for {{ item }}
+  ansible.builtin.debug:
+    msg:
+      - "Deleted: {{ snapshot_delete_targets | map(attribute='metadata.name') | list | default(['(none)'], true) | join(', ') }}"
+      - "Kept: {{ snapshot_kept | default(['(none)'], true) | join(', ') }}"
