@@ -26,6 +26,9 @@ This category of demos shows examples of OpenShift operations and management wit
 | [**EDA — Install Controller**](docs/openshift-eda-install.md) | Install and deploy an Event-Driven Ansible (EDA) Controller instance using the AAP OpenShift operator. |
 | [**CNV — Install Operator**](docs/openshift-cnv-install.md) | Install the OpenShift Container Native Virtualization (CNV) operator and all required dependencies. |
 | [**CNV — Create RHEL VM**](docs/openshift-cnv-create-vm.md) | Provision a RHEL 8 or 9 virtual machine in OpenShift Virtualization with SSH keys and RHSM registration. |
+| [**CNV — Add storage**](docs/openshift-cnv-add-disk.md) | Add a new blank disk or an existing PVC to a VM, hot-plugging into running VMs. |
+| [**CNV — Add CPU/Memory**](docs/openshift-cnv-cpu-memory.md) | Change a VM's vCPU count and/or memory, live when possible or with an optional restart. |
+| [**CNV — Remote Console access**](docs/openshift-cnv-remote-console.md) | Grant or revoke a user's VNC/serial console access to a single VM. |
 | [**CNV — Delete VM**](docs/openshift-cnv-delete-vm.md) | Delete virtual machines in OpenShift CNV by host string pattern. |
 | [**Dev Spaces**](docs/openshift-dev-spaces.md) | Install and deploy Red Hat OpenShift Dev Spaces for cloud-based development environments. |
 | [**GitLab**](docs/openshift-gitlab.md) | Install and deploy GitLab on an OpenShift cluster. |

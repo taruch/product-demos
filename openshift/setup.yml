@@ -204,6 +204,166 @@ controller_templates:
     credentials:
       - OpenShift Credential
 
+  - name: OpenShift | CNV | Add storage
+    description: Add a new blank disk or an existing PVC to a VM. Hot-plugs into running VMs.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/add_disk.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Disk source
+          type: multiplechoice
+          variable: disk_source
+          choices:
+            - new
+            - existing
+          default: new
+          required: true
+        - question_name: Disk name
+          question_description: Blank = auto-generated (new) or the PVC name (existing).
+          type: text
+          variable: disk_name
+          max: 63
+          required: false
+        - question_name: New disk size (GiB)
+          type: integer
+          variable: disk_size_gib
+          default: 10
+          min: 1
+          max: 16384
+          required: false
+        - question_name: Storage class (new disk)
+          question_description: Blank = cluster default.
+          type: text
+          variable: storage_class
+          required: false
+        - question_name: Existing PVC name
+          type: text
+          variable: existing_pvc_name
+          required: false
+    credentials:
+      - OpenShift Credential
+
+  - name: OpenShift | CNV | Add CPU/Memory
+    description: Set a VM's vCPU count and/or memory (or InstanceType). Hot-plugs when the LiveUpdate rollout strategy is enabled.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/cpu_memory.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Target vCPU count
+          question_description: Blank = no change. Must be a multiple of cores x threads (VMs from Create RHEL VM have 4 cores).
+          type: integer
+          variable: vm_cpu_count
+          min: 1
+          max: 512
+          required: false
+        - question_name: Target memory (GiB)
+          question_description: Blank = no change.
+          type: integer
+          variable: vm_memory_gib
+          min: 1
+          max: 4096
+          required: false
+        - question_name: InstanceType (InstanceType-based VMs only)
+          question_description: e.g. u1.large. Leave blank for custom-sized VMs.
+          type: text
+          variable: vm_instancetype
+          required: false
+        - question_name: Restart the VM if the change can't be applied live?
+          question_description: If 'no', the change is saved and takes effect at the next restart.
+          type: multiplechoice
+          variable: restart_if_required
+          choices:
+            - "no"
+            - "yes"
+          default: "no"
+          required: true
+    credentials:
+      - OpenShift Credential
+
+  - name: OpenShift | CNV | Remote Console access
+    description: Grant or revoke a user's VNC/serial console access to a single VM.
+    labels:
+      - openshift
+    job_type: run
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: "openshift/cnv/console.yml"
+    notification_templates_started: Telemetry
+    notification_templates_success: Telemetry
+    notification_templates_error: Telemetry
+    allow_simultaneous: true
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: VM name
+          type: text
+          variable: vm_name
+          default: rhel9
+          required: true
+        - question_name: VM NameSpace
+          type: text
+          variable: vm_namespace
+          default: openshift-cnv
+          required: true
+        - question_name: Action
+          type: multiplechoice
+          variable: console_action
+          choices:
+            - grant
+            - revoke
+          default: grant
+          required: true
+        - question_name: OpenShift username
+          type: text
+          variable: console_user
+          required: true
+    credentials:
+      - OpenShift Credential
+
   - name: OpenShift | CNV | Patch
     labels:
       - openshift
