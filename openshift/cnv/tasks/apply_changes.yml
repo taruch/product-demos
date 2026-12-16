@@ -8,9 +8,13 @@
     name: "{{ vm_name }}"
     namespace: "{{ vm_namespace }}"
   register: _vm_applied
+  # desiredGeneration = generation once the controller has processed the change. observedGeneration
+  # only catches up when the change reaches the running VM, which never happens while RestartRequired.
   until: >-
-    _vm_applied.resources[0].status.observedGeneration is not defined or
-    (_vm_applied.resources[0].status.observedGeneration | int) >= (_vm_applied.resources[0].metadata.generation | int)
+    (_vm_applied.resources[0].status.desiredGeneration | default(_vm_applied.resources[0].status.observedGeneration)
+     | default(none)) is none
+    or (_vm_applied.resources[0].status.desiredGeneration | default(_vm_applied.resources[0].status.observedGeneration)
+        | int) >= (_vm_applied.resources[0].metadata.generation | int)
   retries: 12
   delay: 5
 
