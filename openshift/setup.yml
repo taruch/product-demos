@@ -134,7 +134,7 @@ controller_templates:
         - question_name: Server Name or Pattern
           type: text
           variable: _hosts
-          default: "openshift-cnv-rhel*"
+          default: "openshift-cnv-rhel9"
           required: true
         - question_name: VM NameSpace
           type: text
@@ -164,7 +164,7 @@ controller_templates:
         - question_name: Server Name or Pattern
           type: text
           variable: _hosts
-          default: "openshift-cnv-rhel*"
+          default: "openshift-cnv-rhel9"
           required: true
         - question_name: VM NameSpace
           type: text
@@ -195,7 +195,7 @@ controller_templates:
         - question_name: Server Name or Pattern
           type: text
           variable: _hosts
-          default: "openshift-cnv-rhel*"
+          default: "openshift-cnv-rhel9"
           required: true
         - question_name: VM NameSpace
           type: text
@@ -206,7 +206,7 @@ controller_templates:
           question_description: Keep this many of each VM's newest snapshots and delete the rest. 0 deletes all.
           type: integer
           variable: snapshot_keep
-          default: 0
+          default: 1
           min: 0
           max: 100
           required: true
@@ -611,7 +611,7 @@ controller_templates:
         - question_name: Server Name or Pattern
           type: text
           variable: _hosts
-          default: "openshift-cnv-rhel*"
+          default: "openshift-cnv-rhel9"
           required: true
         - question_name: VM NameSpace
           type: text

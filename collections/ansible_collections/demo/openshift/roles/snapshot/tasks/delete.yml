@@ -9,12 +9,19 @@
     namespace: "{{ vm_namespace }}"
   register: snapshot_list
 
+# Skip snapshots another controller owns, e.g. the tmp-snapshot-* a VirtualMachineClone restores
+# its disks from. Deleting one can break an unfinished clone, and they'd skew the keep-newest count.
 - name: Select snapshots to delete for {{ item }}
   vars:
+    _source_snaps: "{{ snapshot_list.resources | selectattr('spec.source.name', 'equalto', item) | list }}"
+    _managed_snaps: >-
+      {{ (_source_snaps | selectattr('metadata.ownerReferences', 'defined') | list)
+         + (_source_snaps | selectattr('metadata.name', 'match', 'tmp-') | list) }}
     _vm_snaps: >-
-      {{ snapshot_list.resources | selectattr('spec.source.name', 'equalto', item)
+      {{ _source_snaps | reject('in', _managed_snaps)
          | sort(attribute='metadata.creationTimestamp', reverse=true) | list }}
   ansible.builtin.set_fact:
+    snapshot_skipped: "{{ _managed_snaps | map(attribute='metadata.name') | unique | list }}"
     snapshot_delete_targets: >-
       {{ (_vm_snaps | selectattr('metadata.name', 'equalto', snapshot_name | trim) | list)
          if snapshot_name | default('') | trim | length > 0
@@ -41,3 +48,4 @@
     msg:
       - "Deleted: {{ snapshot_delete_targets | map(attribute='metadata.name') | list | default(['(none)'], true) | join(', ') }}"
       - "Kept: {{ snapshot_kept | default(['(none)'], true) | join(', ') }}"
+      - "{{ 'Skipped (managed by KubeVirt): ' ~ snapshot_skipped | join(', ') if snapshot_skipped | length > 0 else '' }}"

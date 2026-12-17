@@ -1,7 +1,7 @@
 # CNV — Delete VM Snapshots
 
 
-Deletes OpenShift Virtualization VM snapshots for every VM that matches a host pattern. It can delete one named snapshot, or keep each VM's newest *N* snapshots and delete the rest. The default, 0, deletes all of them. Only snapshots taken of the matched VMs are touched, and the VMs keep running.
+Deletes OpenShift Virtualization VM snapshots for every VM that matches a host pattern. It can delete one named snapshot, or keep each VM's newest *N* snapshots and delete the rest. The default keeps the newest one; 0 deletes all of them. Only snapshots taken of the matched VMs are touched, and the VMs keep running.
 
 ## Prerequisites
 
@@ -13,9 +13,9 @@ Deletes OpenShift Virtualization VM snapshots for every VM that matches a host p
 
 | Prompt | Variable | Type | Required |
 |--------|----------|------|----------|
-| Server Name or Pattern | `_hosts` | text | Yes. Inventory host pattern, e.g. `openshift-cnv-rhel*` |
+| Server Name or Pattern | `_hosts` | text | Yes. Inventory host pattern, default `openshift-cnv-rhel9`; patterns like `openshift-cnv-rhel*` also work |
 | VM NameSpace | `vm_namespace` | text | Yes |
-| Snapshots to keep (newest) | `snapshot_keep` | integer | Yes. `0` deletes all |
+| Snapshots to keep (newest) | `snapshot_keep` | integer | Yes (default 1). `0` deletes all |
 | Snapshot name | `snapshot_name` | text | No. If set, only this snapshot is deleted |
 
 ## Job templates
