@@ -45,7 +45,7 @@
 
 - name: Output deleted snapshots for {{ item }}
   ansible.builtin.debug:
-    msg:
-      - "Deleted: {{ snapshot_delete_targets | map(attribute='metadata.name') | list | default(['(none)'], true) | join(', ') }}"
-      - "Kept: {{ snapshot_kept | default(['(none)'], true) | join(', ') }}"
-      - "{{ 'Skipped (managed by KubeVirt): ' ~ snapshot_skipped | join(', ') if snapshot_skipped | length > 0 else '' }}"
+    msg: >-
+      {{ ['Deleted: ' ~ (snapshot_delete_targets | map(attribute='metadata.name') | list | default(['(none)'], true) | join(', ')),
+          'Kept: ' ~ (snapshot_kept | default(['(none)'], true) | join(', '))]
+         + (['Skipped (managed by KubeVirt): ' ~ snapshot_skipped | join(', ')] if snapshot_skipped | length > 0 else []) }}

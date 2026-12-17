@@ -5,10 +5,13 @@
   - [Table of Contents](#table-of-contents)
   - [About These Demos](#about-these-demos)
     - [Jobs](#jobs)
+  - [Demo Script](demoscript.md)
   - [Suggested Usage](#suggested-usage)
 
 ## About These Demos
 This category of demos shows examples of OpenShift operations and management with Ansible Automation Platform. The list of demos can be found below. See the [Suggested Usage](#suggested-usage) section of this document for recommendations on how to best use these demos.
+
+For a step-by-step presenter walkthrough of the OpenShift Virtualization day-2 templates (storage, CPU/memory, snapshots, clone, power, console access and scheduling), see the [Demo Script](demoscript.md).
 
 ### Workflows
 
