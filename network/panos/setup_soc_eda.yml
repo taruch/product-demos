@@ -147,7 +147,7 @@
         event_streams:
           - event_stream: "{{ soc_event_stream }}"
             source_name: siem_alerts
-        enabled: true
+        state: enabled
 
     - name: Report
       ansible.builtin.debug:

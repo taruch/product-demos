@@ -58,7 +58,7 @@
         _min_prefix: "{{ 24 if (item | ansible.utils.ipv4) else 48 }}"
       ansible.builtin.assert:
         that:
-          - item | ansible.utils.ipaddr
+          - (item | ansible.utils.ipaddr) is not false
           - _prefix | int >= _min_prefix | int
           - not (_net is ansible.utils.in_any_network(panos_block_protected_networks))
         fail_msg: >-

@@ -45,6 +45,7 @@
 
     - name: Find the security rule each IP's traffic matches
       register: r_rule_match
+      changed_when: false  # read-only lookup
       failed_when: false
       loop: "{{ _ips }}"
       paloaltonetworks.panos.panos_op:
