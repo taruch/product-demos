@@ -84,11 +84,15 @@ graph LR
 
 ## Before the demo
 
-1. Run the [Palo Alto Firewall Demo](README.md) workflow (about 25 minutes), so the firewall, web server and **Palo Alto Firewall Admin** credential are in place.
-2. Make sure the SOC templates exist. Running **APD ǀ single-demo setup** with the `network` category creates them (see the warning below).
-3. Run **NETWORK ǀ Panos ǀ Setup SOC EDA Response** once. Check that **Automation Decisions > Rulebook Activations** shows `panos_soc_block_ip` as **Running**.
-4. Optional, for tickets: install OpenFlake with **Infrastructure ǀ OpenFlake** (or **Infrastructure ǀ AWS - Deploy Shared Services**). It fills in the **OpenFlake** credential, which Enrich IP and Block IP already use. Its URL, username and password are printed at the end of that job; log in and open **Incidents** in a browser tab.
-5. Find the firewall's public IP (`panos_fw_public_ip` in the extra variables of the last workflow job) and your own public IP (search "what is my ip").
+Do these in order on a fresh environment. Steps 1–5 take about 40 minutes, mostly waiting for the firewall to boot.
+
+1. **Subscribe to the firewall image.** In AWS Marketplace, subscribe to "VM-Series Next-Gen Virtual Firewall w/Advanced Threat Prevention (PAYG)" (details in the [Palo Alto Firewall Demo prerequisites](README.md#aws-account-prerequisites)). Approval takes about five minutes; the firewall deploy fails without it.
+2. **Create the job templates.** Run **APD ǀ single-demo setup** with the `network` category. This creates the firewall templates, the SOC templates, the SOC workflow and the credentials they use. For tickets, also run it with the `infrastructure` category, which creates **Infrastructure ǀ OpenFlake**. Do this **before** step 4 (see the warning below).
+3. **Optional, for tickets: install OpenFlake.** Run **Infrastructure ǀ OpenFlake** (or **Infrastructure ǀ AWS - Deploy Shared Services**). It fills in the **OpenFlake** credential, which Enrich IP and Block IP already use. Without it the demo runs the same, just without tickets. Its URL, username and password are printed at the end of that job.
+4. **Deploy the firewall.** Run **NETWORK ǀ Panos ǀ Demo Firewall Workflow** (about 25 minutes). It creates the firewall, bastion and web server, and fills in the **Palo Alto Firewall Admin** and **Palo Alto Bastion** credentials.
+5. **Set up the automatic response.** Run **NETWORK ǀ Panos ǀ Setup SOC EDA Response** once. Check that **Automation Decisions > Rulebook Activations** shows `panos_soc_block_ip` as **Running**.
+6. **Gather what you'll show.** Find the firewall's public IP (`panos_fw_public_ip` in the extra variables of the last workflow job) and your own public IP (search "what is my ip"). If you installed OpenFlake, log in and open **Incidents** in a browser tab.
+7. **Optional dry run.** Launch **NETWORK ǀ Panos ǀ Simulate SIEM Alert** with a documentation IP such as `198.51.100.10` and severity `high`. Confirm the workflow runs and an incident is opened and resolved, then unblock the IP with **NETWORK ǀ Panos ǀ Block IP** (action `unblock`).
 
 > [!WARNING]
 > Re-running the network setup resets the **Palo Alto Firewall Admin** and **Palo Alto Bastion** credentials to `REPLACEME`. Those values come from the Demo Firewall Workflow, which can't simply be re-run once the instances exist. Run the setup **before** deploying the firewall, or be prepared to clean up and redeploy.

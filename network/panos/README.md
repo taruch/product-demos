@@ -95,7 +95,7 @@ Once the firewall is up, the SOC Block IP Response demo uses it to show security
 | NETWORK \| Panos \| Setup SOC EDA Response | One-time setup of the EDA event stream and rulebook activation |
 | NETWORK \| Panos \| Simulate SIEM Alert | Sends a sample SIEM alert to trigger the automatic response |
 
-* **Demo script:** [demoscript.md](demoscript.md): a plain-language explanation of each template, the business message and a step-by-step presenter walkthrough.
+* **Demo script:** [demoscript.md](demoscript.md): a plain-language explanation of each template, the business message, the [full setup order](demoscript.md#before-the-demo) for a fresh environment, and a step-by-step presenter walkthrough.
 * **Reference:** [SOC Response reference](../docs/network-panos-soc-response.md): survey variables, safety checks and design details.
 
 ## Cleanup Resources
