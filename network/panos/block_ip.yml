@@ -94,13 +94,18 @@
 
         - name: Ensure deny rules at top of rulebase
           register: r_rules
+          # Inbound first at the top, outbound directly after it. (Both at "top" would swap
+          # places on every run, so the module would always report a change and force a commit.)
           loop:
             - name: "{{ panos_block_rule_inbound }}"
               source_ip: ["{{ panos_block_group }}"]
               destination_ip: [any]
+              location: top
             - name: "{{ panos_block_rule_outbound }}"
               source_ip: [any]
               destination_ip: ["{{ panos_block_group }}"]
+              location: after
+              existing_rule: "{{ panos_block_rule_inbound }}"
           loop_control:
             label: "{{ item.name }}"
           paloaltonetworks.panos.panos_security_rule:
@@ -115,7 +120,8 @@
             service: [any]
             action: deny
             log_end: true
-            location: top
+            location: "{{ item.location }}"
+            existing_rule: "{{ item.existing_rule | default(omit) }}"
 
         - name: Create tagged address object per IP
           register: r_block_objects

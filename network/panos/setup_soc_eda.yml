@@ -89,8 +89,24 @@
       ansible.eda.event_stream_info:
         name: "{{ soc_event_stream }}"
 
-    - name: Create the event stream token credential and stream
-      when: r_stream_before.event_streams | length == 0
+    # The token can't be read back, so it is (re)issued whenever the Controller credential doesn't
+    # point at this stream: first run, or after re-running the network setup (which resets the
+    # credential to its REPLACEME placeholder). Otherwise the existing token is left alone.
+    - name: Read the alert-sender credential in Controller
+      ansible.builtin.set_fact:
+        _sender_url: >-
+          {{ (query('ansible.controller.controller_api', 'credentials',
+                    query_params={'name': soc_controller_credential}, return_objects=true)
+              | first | default({})).inputs.event_stream_url | default('') }}
+
+    - name: Decide whether to issue a new event stream token
+      ansible.builtin.set_fact:
+        _issue_token: >-
+          {{ r_stream_before.event_streams | length == 0
+             or _sender_url != r_stream_before.event_streams[0].url }}
+
+    - name: Issue the event stream token and ensure the stream exists
+      when: _issue_token | bool
       block:
         # Pin the generated token: a lookup in vars is re-evaluated on every use.
         - name: Generate the event stream token
@@ -98,7 +114,7 @@
           ansible.builtin.set_fact:
             _token: "{{ soc_event_stream_token }}"
 
-        - name: Create token credential for the event stream
+        - name: Create or update token credential for the event stream
           no_log: true
           ansible.eda.credential:
             name: "{{ soc_event_stream_credential }}"
@@ -121,9 +137,9 @@
       ansible.eda.event_stream_info:
         name: "{{ soc_event_stream }}"
 
-    # Only when the stream was created now: that's the only time the token is known.
+    # Only when a token was issued now: that's the only time it is known.
     - name: Save the event stream URL and token for alert senders
-      when: r_stream_before.event_streams | length == 0
+      when: _issue_token | bool
       no_log: true
       ansible.controller.credential:
         name: "{{ soc_controller_credential }}"
