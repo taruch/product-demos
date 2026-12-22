@@ -1,0 +1,54 @@
+---
+# Stand-in for a SIEM/EDR: post an alert to the EDA "SIEM Alerts" event stream.
+# The URL and token come from the "SIEM Event Stream" credential created by
+# "NETWORK | Panos | Setup SOC EDA Response". A real SIEM would send the same JSON.
+- name: Send a simulated SIEM alert to Event-Driven Ansible
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    siem_alert_src_ip: 203.0.113.5
+    siem_alert_severity: high
+    siem_alert_signature: SSH brute force - 250 failed logins in 60s
+    siem_alert_source: splunk
+
+  tasks:
+    - name: Check the event stream credential is attached
+      ansible.builtin.assert:
+        that:
+          - siem_event_stream_url | default('') | length > 0
+          - siem_event_stream_token | default('') | length > 0
+        fail_msg: >-
+          Missing event stream URL/token. Run "NETWORK | Panos | Setup SOC EDA Response" first,
+          and attach the "SIEM Event Stream" credential to this job template.
+        quiet: true
+
+    - name: Build alert
+      ansible.builtin.set_fact:
+        _alert:
+          alert_id: "SIEM-{{ lookup('ansible.builtin.pipe', 'date -u +%Y%m%d%H%M%S') }}"
+          severity: "{{ siem_alert_severity }}"
+          src_ip: "{{ siem_alert_src_ip | trim }}"
+          signature: "{{ siem_alert_signature }}"
+          source: "{{ siem_alert_source }}"
+
+    - name: Post alert to the event stream
+      ansible.builtin.uri:
+        url: "{{ siem_event_stream_url }}"
+        method: POST
+        headers:
+          Authorization: "{{ siem_event_stream_token }}"
+        body_format: json
+        body: "{{ _alert }}"
+        status_code: [200, 202]
+        validate_certs: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Sent {{ _alert.severity }} alert {{ _alert.alert_id }} for {{ _alert.src_ip }}: {{ _alert.signature }}"
+          - >-
+            {{ 'High/critical: EDA should launch "NETWORK | Panos | SOC Block IP Response" within seconds.'
+               if _alert.severity | lower in ['high', 'critical']
+               else 'Below high severity: EDA logs it and takes no action.' }}

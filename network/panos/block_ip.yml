@@ -1,0 +1,192 @@
+---
+# Block or unblock IP addresses on a PAN-OS firewall.
+#
+# Each blocked IP is an address object tagged "apd-blocked". A dynamic address group matches
+# that tag, and two deny rules at the top of the rulebase (inbound and outbound) reference the
+# group. Blocking creates the tagged object; unblocking deletes it. Nothing is read-modify-write,
+# so concurrent runs (e.g. several EDA alerts) can't overwrite each other, and the group can be
+# empty without breaking the rules.
+#
+# Launched by an analyst (survey), by the SOC response workflow, or by an EDA rulebook.
+- name: Block / unblock IP addresses on the Palo Alto firewall
+  hosts: localhost  # API driven
+  gather_facts: false
+  become: false
+
+  vars:
+    panos_block_action: block           # block | unblock
+    panos_block_ips: []                 # list, or comma-separated string, of IPs/CIDRs
+    panos_incident_id: ""
+    panos_block_reason: ""
+    panos_commit: true
+    panos_block_tag: apd-blocked
+    panos_block_group: APD-Blocked-IPs
+    panos_block_rule_inbound: APD Block List - Inbound
+    panos_block_rule_outbound: APD Block List - Outbound
+    # Never block these (the demo's own VPC and private ranges); blocks narrower than /24 (IPv4)
+    # or /48 (IPv6) are refused so a typo can't black-hole the internet.
+    panos_block_protected_networks:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 127.0.0.0/8
+      - 169.254.0.0/16
+    _ips: >-
+      {{ (panos_block_ips.split(',') if panos_block_ips is string else panos_block_ips)
+         | map('string') | map('trim') | reject('equalto', '') | unique | list }}
+    _launched_by: >-
+      {{ tower_user_name | default(awx_user_name) | default('unknown') }} via AAP job
+      {{ tower_job_id | default(awx_job_id) | default('n/a') }}
+
+  tasks:
+    - name: Validate inputs
+      ansible.builtin.assert:
+        that:
+          - panos_block_action in ['block', 'unblock']
+          - _ips | length > 0
+          - panos_block_action == 'unblock' or panos_incident_id | trim | length > 0
+        fail_msg: >-
+          Need panos_block_action (block/unblock), at least one IP in panos_block_ips,
+          and panos_incident_id when blocking.
+        quiet: true
+
+    - name: Validate each IP
+      loop: "{{ _ips }}"
+      vars:
+        _net: "{{ item | ansible.utils.ipaddr('network') }}"
+        _prefix: "{{ item | ansible.utils.ipaddr('prefix') }}"
+        _min_prefix: "{{ 24 if (item | ansible.utils.ipv4) else 48 }}"
+      ansible.builtin.assert:
+        that:
+          - item | ansible.utils.ipaddr
+          - _prefix | int >= _min_prefix | int
+          - not (_net is ansible.utils.in_any_network(panos_block_protected_networks))
+        fail_msg: >-
+          Refusing '{{ item }}': it must be a valid IP or CIDR no wider than /{{ _min_prefix }},
+          and outside the protected networks {{ panos_block_protected_networks | join(', ') }}.
+        quiet: true
+
+    - name: Build address object names
+      ansible.builtin.set_fact:
+        # PAN-OS object names can't contain '/' or ':'
+        _objects: >-
+          {{ _ips | map('regex_replace', '[/:]', '_') | map('regex_replace', '^', panos_block_tag ~ '-')
+                  | zip(_ips) | list }}
+
+    - name: Block IPs
+      when: panos_block_action == 'block'
+      block:
+        - name: Ensure block tag exists
+          register: r_tag
+          paloaltonetworks.panos.panos_tag_object:
+            provider: "{{ panos_provider }}"
+            name: "{{ panos_block_tag }}"
+            color: red
+            comments: Address objects blocked by Ansible Automation Platform
+
+        - name: Ensure dynamic block group exists
+          register: r_group
+          paloaltonetworks.panos.panos_address_group:
+            provider: "{{ panos_provider }}"
+            name: "{{ panos_block_group }}"
+            dynamic_value: "'{{ panos_block_tag }}'"
+            description: Every address object tagged {{ panos_block_tag }}. Managed by Ansible.
+
+        - name: Ensure deny rules at top of rulebase
+          register: r_rules
+          loop:
+            - name: "{{ panos_block_rule_inbound }}"
+              source_ip: ["{{ panos_block_group }}"]
+              destination_ip: [any]
+            - name: "{{ panos_block_rule_outbound }}"
+              source_ip: [any]
+              destination_ip: ["{{ panos_block_group }}"]
+          loop_control:
+            label: "{{ item.name }}"
+          paloaltonetworks.panos.panos_security_rule:
+            provider: "{{ panos_provider }}"
+            rule_name: "{{ item.name }}"
+            description: Deny traffic to/from IPs blocked by Ansible ({{ panos_block_group }})
+            source_zone: [any]
+            source_ip: "{{ item.source_ip }}"
+            destination_zone: [any]
+            destination_ip: "{{ item.destination_ip }}"
+            application: [any]
+            service: [any]
+            action: deny
+            log_end: true
+            location: top
+
+        - name: Create tagged address object per IP
+          register: r_block_objects
+          loop: "{{ _objects }}"
+          loop_control:
+            label: "{{ item[1] }}"
+          paloaltonetworks.panos.panos_address_object:
+            provider: "{{ panos_provider }}"
+            name: "{{ item[0] }}"
+            value: "{{ item[1] }}"
+            address_type: ip-netmask
+            tag: ["{{ panos_block_tag }}"]
+            description: >-
+              {{ ('Incident ' ~ panos_incident_id ~ ': ' ~ (panos_block_reason | default('', true) or 'blocked')
+                  ~ ' (' ~ _launched_by ~ ')')[:1023] }}
+
+    - name: Unblock IPs
+      when: panos_block_action == 'unblock'
+      register: r_unblock_objects
+      loop: "{{ _objects }}"
+      loop_control:
+        label: "{{ item[1] }}"
+      paloaltonetworks.panos.panos_address_object:
+        provider: "{{ panos_provider }}"
+        name: "{{ item[0] }}"
+        state: absent
+
+    - name: Work out what changed
+      vars:
+        _results: "{{ (r_block_objects if panos_block_action == 'block' else r_unblock_objects).results }}"
+      ansible.builtin.set_fact:
+        _changed_ips: "{{ _results | selectattr('changed') | map(attribute='item') | map('last') | list }}"
+        _config_changed: >-
+          {{ (_results | selectattr('changed') | list | length > 0)
+             or (r_tag | default({})) is changed or (r_group | default({})) is changed
+             or (r_rules | default({})) is changed }}
+
+    - name: Commit firewall changes
+      when: _config_changed and panos_commit | bool
+      paloaltonetworks.panos.panos_commit_firewall:
+        provider: "{{ panos_provider }}"
+        description: >-
+          {{ ('Ansible ' ~ panos_block_action ~ ' ' ~ _changed_ips | join(', ')
+              ~ ' for incident ' ~ (panos_incident_id | default('', true) or 'n/a'))[:512] }}
+
+    - name: Read current block list
+      register: r_blocked
+      paloaltonetworks.panos.panos_address_object:
+        provider: "{{ panos_provider }}"
+        state: gathered
+        gathered_filter: "*"
+
+    - name: Publish results for the workflow / ticketing
+      vars:
+        _blocked: >-
+          {{ r_blocked.gathered | selectattr('tag', 'defined') | selectattr('tag')
+             | selectattr('tag', 'contains', panos_block_tag) | map(attribute='value') | list }}
+      ansible.builtin.set_stats:
+        data:
+          panos_block_action: "{{ panos_block_action }}"
+          panos_block_changed_ips: "{{ _changed_ips }}"
+          panos_block_list: "{{ _blocked }}"
+          panos_incident_id: "{{ panos_incident_id }}"
+
+    - name: Report
+      vars:
+        _blocked: >-
+          {{ r_blocked.gathered | selectattr('tag', 'defined') | selectattr('tag')
+             | selectattr('tag', 'contains', panos_block_tag) | map(attribute='value') | list }}
+      ansible.builtin.debug:
+        msg:
+          - "{{ panos_block_action | capitalize }}: {{ _changed_ips | join(', ') if _changed_ips else 'no change (already ' ~ panos_block_action ~ 'ed)' }}"
+          - "{{ 'Committed' if (_config_changed and panos_commit | bool) else ('Not committed (panos_commit=false)' if _config_changed else 'Nothing to commit') }}"
+          - "Currently blocked ({{ _blocked | length }}): {{ _blocked | join(', ') if _blocked else '(none)' }}"

@@ -13,3 +13,4 @@ Each file in this folder documents a corresponding network demo playbook or work
 | Staging and Upgrade | [network-staging-upgrade.md](network-staging-upgrade.md) | [`network/staging.yml`](../staging.yml), [`network/upgrade.yml`](../upgrade.yml) |
 | Troubleshoot Containerlab | [network-troubleshoot-containerlab.md](network-troubleshoot-containerlab.md) | [`network/troubleshoot_containerlab.yml`](../troubleshoot_containerlab.yml) |
 | Palo Alto Firewall Demo | [network-panos-workflow.md](network-panos-workflow.md) | [`network/panos/deploy.yml`](../panos/deploy.yml) |
+| Palo Alto SOC Response — Block IP | [network-panos-soc-response.md](network-panos-soc-response.md) | [`network/panos/block_ip.yml`](../panos/block_ip.yml) |

@@ -1,0 +1,43 @@
+---
+# SOAR-style response: a SIEM/EDR posts an alert, and high-severity alerts with a source IP
+# launch the SOC response workflow (enrich, then block the IP on the Palo Alto firewall).
+#
+# In AAP the webhook source is swapped for an EDA event stream by the activation, so alerts
+# arrive at the event stream URL with its token; nothing else is exposed. Expected payload:
+#   {"alert_id": "SIEM-1234", "severity": "high", "src_ip": "203.0.113.5",
+#    "signature": "SSH brute force", "source": "splunk"}
+- name: Block attacker IPs from SIEM alerts
+  hosts: all
+  sources:
+    - name: siem_alerts
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+  rules:
+    - name: Contain high-severity alert source
+      condition: >-
+        event.payload.src_ip is defined
+        and event.payload.severity is defined
+        and event.payload.severity in ["high", "critical", "HIGH", "CRITICAL"]
+      throttle:
+        once_within: 5 minutes
+        group_by_attributes:
+          - payload.src_ip
+      action:
+        run_workflow_template:
+          name: "NETWORK | Panos | SOC Block IP Response"
+          organization: "Ansible Product Demos (APD)"
+          job_args:
+            extra_vars:
+              panos_block_action: block
+              panos_block_ips: "{{ event.payload.src_ip }}"
+              panos_incident_id: "{{ event.payload.alert_id | default('EDA-alert') }}"
+              panos_block_reason: >-
+                {{ event.payload.source | default('SIEM') }} alert:
+                {{ event.payload.signature | default('high-severity activity') }}
+
+    - name: Log lower-severity alerts without acting
+      condition: event.payload.src_ip is defined
+      action:
+        debug:
+          msg: "No action for {{ event.payload.severity | default('unknown') }} alert from {{ event.payload.src_ip }}"

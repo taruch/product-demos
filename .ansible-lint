@@ -49,6 +49,11 @@ mock_modules:
   - ansible.controller.credential
   - ansible.controller.host
   - ansible.controller.settings
+  - ansible.eda.credential
+  - ansible.eda.decision_environment
+  - ansible.eda.event_stream
+  - ansible.eda.event_stream_info
+  - ansible.eda.project
   - ansible.eda.project_info
   - ansible.eda.rulebook_info
   - ansible.eda.rulebook_activation
@@ -110,11 +115,15 @@ mock_modules:
   - microsoft.ad.membership
   - microsoft.ad.ou
   - microsoft.ad.user
+  - paloaltonetworks.panos.panos_address_group
+  - paloaltonetworks.panos.panos_address_object
   - paloaltonetworks.panos.panos_commit_firewall
   - paloaltonetworks.panos.panos_interface
   - paloaltonetworks.panos.panos_management_profile
   - paloaltonetworks.panos.panos_nat_rule2
+  - paloaltonetworks.panos.panos_op
   - paloaltonetworks.panos.panos_security_rule
+  - paloaltonetworks.panos.panos_tag_object
   - paloaltonetworks.panos.panos_zone
   - redhat.openshift.k8s
   - redhat.openshift.openshift_route

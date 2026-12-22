@@ -1263,6 +1263,39 @@
       style F fill:#4a1a1a,stroke:#ef4444,color:#fff
       style S fill:#212427,stroke:#8a8d90,color:#fff
 
+- slug: network-panos-soc-response
+  readme_path: network/docs/network-panos-soc-response.md
+  title: "Palo Alto SOC Response — Block IP"
+  category: network
+  status: active
+  is_workflow: true
+  tags:
+    - Workflow
+    - Survey
+    - Event-Driven
+    - Palo Alto
+    - Security
+  thumbnail:
+    gradient: "linear-gradient(135deg, #b71c1c 0%, #7f0000 100%)"
+    icon: "⛔"
+  blurb: "Enrich and block attacker IPs on the Palo Alto firewall, from an analyst survey or a SIEM alert via Event-Driven Ansible."
+  stats:
+    workflows: 1
+    playbooks: 4
+  url: /demos/network-panos-soc-response/
+  github_path: network/panos/block_ip.yml
+  workflow_mermaid: |
+    graph LR
+      A["🚨 SIEM alert"] --> B["⚡ EDA rulebook"]
+      C["🧑‍💻 Analyst"] --> D
+      B --> D["🔎 Enrich IP"]
+      D --> E["⛔ Block IP"]
+      style A fill:#4a1a1a,stroke:#ef4444,color:#fff
+      style B fill:#162c46,stroke:#58a6ff,color:#fff
+      style C fill:#2d2d2d,stroke:#888,color:#fff
+      style D fill:#1e3a5f,stroke:#4a90d9,color:#fff
+      style E fill:#3d1a1a,stroke:#cc0000,color:#fff
+
 # ─── OpenShift ──────────────────────────────────────────────────────
 
 - slug: openshift-eda-install

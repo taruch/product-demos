@@ -1,0 +1,92 @@
+---
+# Gather context about suspect IP addresses from the PAN-OS firewall before acting on them:
+# whether each IP is already blocked, its active sessions, and which security rule its traffic
+# to the protected server currently matches. Results are published with set_stats so the next
+# workflow node (Block IP) and any ticketing step can use them.
+#
+# Enrichment never fails the workflow: a lookup that errors is reported as unavailable.
+- name: Enrich suspect IP addresses from the Palo Alto firewall
+  hosts: localhost  # API driven
+  gather_facts: false
+  become: false
+
+  vars:
+    panos_block_ips: []                 # list, or comma-separated string
+    panos_block_tag: apd-blocked
+    # Protected server and port used to answer "what would this IP's traffic hit?"
+    panos_enrich_destination_ip: 10.0.1.20
+    panos_enrich_destination_port: "80"
+    _ips: >-
+      {{ (panos_block_ips.split(',') if panos_block_ips is string else panos_block_ips)
+         | map('string') | map('trim') | reject('equalto', '') | unique | list }}
+
+  tasks:
+    - name: Validate inputs
+      ansible.builtin.assert:
+        that: _ips | length > 0
+        fail_msg: Need at least one IP in panos_block_ips.
+        quiet: true
+
+    - name: Read address objects
+      register: r_objects
+      paloaltonetworks.panos.panos_address_object:
+        provider: "{{ panos_provider }}"
+        state: gathered
+        gathered_filter: "*"
+
+    - name: Look up active sessions from each IP
+      register: r_sessions
+      failed_when: false
+      loop: "{{ _ips }}"
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd: <show><session><all><filter><source>{{ item | ansible.utils.ipaddr('address') }}</source></filter></all></session></show>
+        cmd_is_xml: true
+
+    - name: Find the security rule each IP's traffic matches
+      register: r_rule_match
+      failed_when: false
+      loop: "{{ _ips }}"
+      paloaltonetworks.panos.panos_op:
+        provider: "{{ panos_provider }}"
+        cmd: >-
+          <test><security-policy-match><from>untrust</from><to>trust</to>
+          <source>{{ item | ansible.utils.ipaddr('address') }}</source>
+          <destination>{{ panos_enrich_destination_ip }}</destination>
+          <destination-port>{{ panos_enrich_destination_port }}</destination-port>
+          <protocol>6</protocol></security-policy-match></test>
+        cmd_is_xml: true
+
+    - name: Summarize findings per IP
+      vars:
+        _blocked_values: >-
+          {{ r_objects.gathered | selectattr('tag', 'defined') | selectattr('tag')
+             | selectattr('tag', 'contains', panos_block_tag) | map(attribute='value') | list }}
+      ansible.builtin.set_fact:
+        _findings: >-
+          {{ _findings | default([]) + [{
+               'ip': item.0,
+               'already_blocked': item.0 in _blocked_values,
+               'active_sessions': (
+                 (item.1.stdout | from_json).response.result.entry | default([])
+                 | ansible.builtin.flatten | length
+                 if item.1.rc | default(0) == 0 and item.1.stdout is defined
+                 else 'unavailable'),
+               'matching_rule': (
+                 ((item.2.stdout | from_json).response.result.rules.entry | default({'@name': 'none'}))['@name']
+                 | default('none')
+                 if item.2.stdout is defined and (item.2.stdout | from_json).response.result.rules is mapping
+                 else 'unavailable')
+             }] }}
+      loop: "{{ _ips | zip(r_sessions.results, r_rule_match.results) | list }}"
+      loop_control:
+        label: "{{ item.0 }}"
+
+    - name: Publish findings for the next workflow node
+      ansible.builtin.set_stats:
+        data:
+          panos_enrichment: "{{ _findings }}"
+
+    - name: Report
+      ansible.builtin.debug:
+        var: _findings

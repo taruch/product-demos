@@ -105,6 +105,25 @@ controller_credential_types:
         scp_user: !unsafe '{{ scp_user }}'
         scp_password: !unsafe '{{ scp_password }}'
 
+  - name: SIEM Event Stream
+    description: URL and token for posting alerts to an Event-Driven Ansible event stream
+    kind: cloud
+    inputs:
+      fields:
+        - id: event_stream_url
+          label: Event Stream URL
+          type: string
+        - id: event_stream_token
+          label: Event Stream Token
+          secret: true
+          type: string
+      required:
+        - event_stream_url
+    injectors:
+      extra_vars:
+        siem_event_stream_url: !unsafe '{{ event_stream_url }}'
+        siem_event_stream_token: !unsafe '{{ event_stream_token }}'
+
 controller_credentials:
   - name: Palo Alto Firewall Admin
     description: Palo Alto administrator credentials used by the paloaltonetworks.panos collection
@@ -114,6 +133,13 @@ controller_credentials:
       panos_ip_address: REPLACEME
       panos_username: admin
       panos_password: REPLACEME
+  - name: SIEM Event Stream
+    description: EDA event stream URL and token, filled in by NETWORK | Panos | Setup SOC EDA Response
+    organization: Ansible Product Demos (APD)
+    credential_type: SIEM Event Stream
+    update_secrets: false
+    inputs:
+      event_stream_url: REPLACEME
   - name: Palo Alto Bastion
     description: Palo Alto Bastion credential for supporting SSH proxy implementation
     organization: Ansible Product Demos (APD)
@@ -721,6 +747,129 @@ controller_templates:
     extra_vars:
       aws_region: us-east-2
 
+  - name: "NETWORK | Panos | Block IP"
+    description: Block or unblock IP addresses on the Palo Alto firewall (SOC containment action).
+    labels:
+      - network
+      - security
+    job_type: run
+    organization: Ansible Product Demos (APD)
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: network/panos/block_ip.yml
+    execution_environment: Product Demos EE
+    credentials:
+      - Palo Alto Firewall Admin
+    allow_simultaneous: false  # serialize commits
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: IP addresses
+          question_description: One or more IPs or CIDRs (/24 or narrower), comma-separated.
+          type: text
+          variable: panos_block_ips
+          required: false
+        - question_name: Action
+          type: multiplechoice
+          variable: panos_block_action
+          choices: [block, unblock]
+          default: block
+          required: true
+        - question_name: Incident / ticket ID
+          question_description: Required to block. Recorded on the firewall object and commit.
+          type: text
+          variable: panos_incident_id
+          required: false
+        - question_name: Reason
+          type: text
+          variable: panos_block_reason
+          required: false
+        - question_name: Commit changes?
+          type: multiplechoice
+          variable: panos_commit
+          choices: ["true", "false"]
+          default: "true"
+          required: true
+
+  - name: "NETWORK | Panos | Enrich IP"
+    description: Look up a suspect IP on the Palo Alto firewall (block status, sessions, matching rule).
+    labels:
+      - network
+      - security
+    job_type: run
+    organization: Ansible Product Demos (APD)
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: network/panos/enrich_ip.yml
+    execution_environment: Product Demos EE
+    credentials:
+      - Palo Alto Firewall Admin
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: IP addresses
+          question_description: One or more IPs, comma-separated.
+          type: text
+          variable: panos_block_ips
+          required: false
+
+  - name: "NETWORK | Panos | Setup SOC EDA Response"
+    description: Create the EDA event stream and rulebook activation that block IPs from SIEM alerts.
+    labels:
+      - eda
+      - network
+      - security
+    job_type: run
+    organization: Ansible Product Demos (APD)
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: network/panos/setup_soc_eda.yml
+    execution_environment: Product Demos EE
+    credentials:
+      - AAP Credential
+
+  - name: "NETWORK | Panos | Simulate SIEM Alert"
+    description: Post a sample SIEM alert to the EDA event stream to trigger the SOC response.
+    labels:
+      - eda
+      - network
+      - security
+    job_type: run
+    organization: Ansible Product Demos (APD)
+    inventory: Ansible Product Demos Inventory
+    project: "Ansible Product Demos"
+    playbook: network/panos/simulate_alert.yml
+    execution_environment: Product Demos EE
+    credentials:
+      - SIEM Event Stream
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: Attacker IP
+          question_description: Use your own public IP to watch the web server get blocked.
+          type: text
+          variable: siem_alert_src_ip
+          default: 203.0.113.5
+          required: true
+        - question_name: Severity
+          question_description: Only high and critical alerts trigger a block.
+          type: multiplechoice
+          variable: siem_alert_severity
+          choices: [low, medium, high, critical]
+          default: high
+          required: true
+        - question_name: Signature
+          type: text
+          variable: siem_alert_signature
+          default: SSH brute force - 250 failed logins in 60s
+          required: true
+
 controller_workflows:
   - name: "NETWORK | Panos | Demo Firewall Workflow"
     description: A workflow to provision a firewall, web server, and security rule
@@ -770,6 +919,54 @@ controller_workflows:
         identifier: Configure Webserver
         unified_job_template:
           name: NETWORK | Panos | Configure Webserver
+          organization:
+            name: Ansible Product Demos (APD)
+            type: organization
+          type: job_template
+
+  - name: "NETWORK | Panos | SOC Block IP Response"
+    description: Enrich a suspect IP from the firewall, then block it. Launched by analysts, EDA, or AI agents.
+    labels:
+      - eda
+      - network
+      - security
+    inventory: Ansible Product Demos Inventory
+    organization: Ansible Product Demos (APD)
+    ask_variables_on_launch: true  # EDA passes the alert details as extra vars
+    extra_vars:
+      panos_block_action: block
+    survey_enabled: true
+    survey:
+      name: ''
+      description: ''
+      spec:
+        - question_name: IP addresses
+          question_description: One or more IPs or CIDRs (/24 or narrower), comma-separated.
+          type: text
+          variable: panos_block_ips
+          required: true
+        - question_name: Incident / ticket ID
+          type: text
+          variable: panos_incident_id
+          required: true
+        - question_name: Reason
+          type: text
+          variable: panos_block_reason
+          required: false
+    workflow_nodes:
+      - identifier: Enrich IP
+        related:
+          success_nodes:
+            - identifier: Block IP
+        unified_job_template:
+          name: NETWORK | Panos | Enrich IP
+          organization:
+            name: Ansible Product Demos (APD)
+            type: organization
+          type: job_template
+      - identifier: Block IP
+        unified_job_template:
+          name: NETWORK | Panos | Block IP
           organization:
             name: Ansible Product Demos (APD)
             type: organization

@@ -1,0 +1,158 @@
+---
+# Wire up the SOC response rulebook in Event-Driven Ansible:
+#   EDA project (mirrors the Controller project) -> decision environment -> AAP credential
+#   -> token-protected event stream -> rulebook activation (webhook source swapped for the stream)
+# The event stream URL and token are saved to the Controller credential "SIEM Event Stream" so
+# "NETWORK | Panos | Simulate SIEM Alert" (or a real SIEM) can post alerts.
+- name: Set up the PAN-OS SOC response rulebook in EDA
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    soc_organization: Ansible Product Demos (APD)
+    soc_project: Ansible Product Demos
+    soc_decision_environment: Product Demos DE
+    soc_decision_environment_image: registry.redhat.io/ansible-automation-platform-27/de-minimal-rhel9:latest
+    soc_rulebook: panos_block_ip_alert.yml
+    soc_activation: panos_soc_block_ip
+    soc_event_stream: SIEM Alerts
+    soc_event_stream_credential: SIEM Alerts Token
+    soc_controller_credential: SIEM Event Stream
+    # Token alert senders must present; generated once and kept in the Controller credential.
+    soc_event_stream_token: "{{ lookup('ansible.builtin.password', '/dev/null', chars=['ascii_letters', 'digits'], length=32) }}"
+    _controller_host: "{{ lookup('ansible.builtin.env', 'CONTROLLER_HOST') | regex_replace('/$', '') }}"
+
+  tasks:
+    - name: Look up the Controller project
+      ansible.builtin.set_fact:
+        _controller_project: >-
+          {{ query('ansible.controller.controller_api', 'projects',
+                   query_params={'name': soc_project}, expect_one=true, return_objects=true) | first }}
+
+    - name: Ensure EDA project mirrors the Controller project and is synced
+      ansible.eda.project:
+        name: "{{ soc_project }}"
+        organization_name: "{{ soc_organization }}"
+        description: Ansible Product Demos rulebooks and extensions
+        url: "{{ _controller_project.scm_url }}"
+        scm_branch: "{{ _controller_project.scm_branch | default(omit, true) }}"
+        credential: "{{ _controller_project.summary_fields.credential.name | default(omit) }}"
+        sync: true
+        wait: true
+
+    - name: Confirm the rulebook is in the EDA project
+      register: r_rulebook
+      ansible.eda.rulebook_info:
+        name: "{{ soc_rulebook }}"
+        project_name: "{{ soc_project }}"
+
+    - name: Fail if the rulebook was not found
+      ansible.builtin.assert:
+        that: r_rulebook.rulebooks | length > 0
+        fail_msg: >-
+          {{ soc_rulebook }} not found in EDA project {{ soc_project }}
+          ({{ _controller_project.scm_branch | default('default branch', true) }}).
+          Check the file is on that branch, sync the project and re-run.
+        quiet: true
+
+    - name: Ensure decision environment exists
+      ansible.eda.decision_environment:
+        name: "{{ soc_decision_environment }}"
+        organization_name: "{{ soc_organization }}"
+        image_url: "{{ soc_decision_environment_image }}"
+
+    - name: Ensure EDA can launch Controller jobs (AAP credential)
+      ansible.builtin.include_role:
+        name: infra.aap_configuration.eda_credentials
+      vars:
+        eda_credentials:
+          - name: AAP Credential
+            description: Lets rulebook activations launch Controller job and workflow templates
+            organization: "{{ soc_organization }}"
+            credential_type: Red Hat Ansible Automation Platform
+            inputs:
+              host: "{{ _controller_host }}/api/controller"
+              oauth_token: >-
+                {{ lookup('ansible.builtin.env', 'CONTROLLER_OAUTH_TOKEN')
+                   | default(lookup('ansible.builtin.env', 'AAP_TOKEN'), true) | default(omit, true) }}
+              username: >-
+                {{ lookup('ansible.builtin.env', 'CONTROLLER_USERNAME')
+                   | default(lookup('ansible.builtin.env', 'AAP_USERNAME'), true) | default(omit, true) }}
+              password: >-
+                {{ lookup('ansible.builtin.env', 'CONTROLLER_PASSWORD')
+                   | default(lookup('ansible.builtin.env', 'AAP_PASSWORD'), true) | default(omit, true) }}
+              verify_ssl: "{{ lookup('ansible.builtin.env', 'CONTROLLER_VERIFY_SSL') | default(false) | bool }}"
+
+    - name: Check for an existing event stream
+      register: r_stream_before
+      ansible.eda.event_stream_info:
+        name: "{{ soc_event_stream }}"
+
+    - name: Create the event stream token credential and stream
+      when: r_stream_before.event_streams | length == 0
+      block:
+        # Pin the generated token: a lookup in vars is re-evaluated on every use.
+        - name: Generate the event stream token
+          no_log: true
+          ansible.builtin.set_fact:
+            _token: "{{ soc_event_stream_token }}"
+
+        - name: Create token credential for the event stream
+          no_log: true
+          ansible.eda.credential:
+            name: "{{ soc_event_stream_credential }}"
+            organization_name: "{{ soc_organization }}"
+            credential_type_name: Token Event Stream
+            description: Token SIEM alert senders present in the Authorization header
+            inputs:
+              token: "{{ _token }}"
+              http_header_key: Authorization
+
+        - name: Create event stream
+          ansible.eda.event_stream:
+            name: "{{ soc_event_stream }}"
+            organization_name: "{{ soc_organization }}"
+            credential_name: "{{ soc_event_stream_credential }}"
+            forward_events: true
+
+    - name: Read the event stream
+      register: r_stream
+      ansible.eda.event_stream_info:
+        name: "{{ soc_event_stream }}"
+
+    # Only when the stream was created now: that's the only time the token is known.
+    - name: Save the event stream URL and token for alert senders
+      when: r_stream_before.event_streams | length == 0
+      no_log: true
+      ansible.controller.credential:
+        name: "{{ soc_controller_credential }}"
+        organization: "{{ soc_organization }}"
+        credential_type: SIEM Event Stream
+        description: URL and token for posting alerts to the EDA "{{ soc_event_stream }}" event stream
+        inputs:
+          event_stream_url: "{{ r_stream.event_streams[0].url }}"
+          event_stream_token: "{{ _token }}"
+
+    - name: Ensure rulebook activation, with the webhook source swapped for the event stream
+      ansible.eda.rulebook_activation:
+        name: "{{ soc_activation }}"
+        description: Block attacker IPs on the Palo Alto firewall from high-severity SIEM alerts
+        organization_name: "{{ soc_organization }}"
+        project_name: "{{ soc_project }}"
+        rulebook_name: "{{ soc_rulebook }}"
+        decision_environment_name: "{{ soc_decision_environment }}"
+        eda_credentials:
+          - AAP Credential
+        event_streams:
+          - event_stream: "{{ soc_event_stream }}"
+            source_name: siem_alerts
+        enabled: true
+
+    - name: Report
+      ansible.builtin.debug:
+        msg:
+          - "Activation '{{ soc_activation }}' is running rulebook {{ soc_rulebook }}."
+          - "Alerts go to: {{ r_stream.event_streams[0].url }}"
+          - "Token: stored in Controller credential '{{ soc_controller_credential }}' (Authorization header)."
+          - "Try it: launch 'NETWORK | Panos | Simulate SIEM Alert'."
