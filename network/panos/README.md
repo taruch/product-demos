@@ -35,6 +35,18 @@ Run the "APD | single-demo setup" job template and choose the "network" category
 | Job Template | NETWORK \| Panos \| Configure Webserver |
 | Job Template | NETWORK \| Panos \| Cleanup |
 | Workflow Job Template | NETWORK \| Panos \| Demo Firewall Workflow |
+| Credential Type | SIEM Event Stream |
+| Credential | SIEM Event Stream |
+| Credential Type | OpenFlake |
+| Credential | OpenFlake (filled in by "Infrastructure \| OpenFlake") |
+| Job Template | NETWORK \| Panos \| Enrich IP |
+| Job Template | NETWORK \| Panos \| Block IP |
+| Job Template | NETWORK \| Panos \| Setup SOC EDA Response |
+| Job Template | NETWORK \| Panos \| Simulate SIEM Alert |
+| Workflow Job Template | NETWORK \| Panos \| SOC Block IP Response |
+
+> [!WARNING]
+> Re-running the network setup resets the "Palo Alto Bastion" and "Palo Alto Firewall Admin" credentials to placeholder values. Run it before the "Demo Firewall Workflow", not after.
 
 ## Demo workflow job template
 
@@ -70,6 +82,21 @@ The "NETWORK | Panos | Demo Firewall Workflow" workflow automates the following 
 1. In the management portal, you can navigate to the Monitor (tab) and select Traffic logs (side-menu). Observe the logs based on traffic you initiated before and after modifying the security rule.
 
 1. **OPTIONAL**: Re-run the "NETWORK | Panos | Configure Security Rule" job template and change the action to allow before submitting the survey. Reload the webserver to confirm it's back up and running.
+
+## Follow-on demo: SOC Block IP Response
+
+Once the firewall is up, the SOC Block IP Response demo uses it to show security operations automation: look up a suspect IP, then block it on the firewall. It runs three ways: an analyst launching a job from a survey, a standard enrich-then-block workflow, and a fully automatic response where Event-Driven Ansible blocks the IP when a SIEM sends a high-severity alert. If [OpenFlake](../../infrastructure/docs/openflake.md) (a ServiceNow-compatible ITSM) is installed, each response also opens and resolves an incident.
+
+| Job Template | What it does |
+| --- | --- |
+| NETWORK \| Panos \| Enrich IP | Read-only firewall lookup: is the IP blocked, does it have active sessions, which rule lets it through? Opens an OpenFlake incident with the findings |
+| NETWORK \| Panos \| Block IP | Block or unblock IPs with an incident ID; commits only when something changed. Records the result on the incident and resolves it |
+| NETWORK \| Panos \| SOC Block IP Response | Workflow: Enrich IP, then Block IP |
+| NETWORK \| Panos \| Setup SOC EDA Response | One-time setup of the EDA event stream and rulebook activation |
+| NETWORK \| Panos \| Simulate SIEM Alert | Sends a sample SIEM alert to trigger the automatic response |
+
+* **Demo script:** [demoscript.md](demoscript.md): a plain-language explanation of each template, the business message and a step-by-step presenter walkthrough.
+* **Reference:** [SOC Response reference](../docs/network-panos-soc-response.md): survey variables, safety checks and design details.
 
 ## Cleanup Resources
 

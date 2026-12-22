@@ -3,6 +3,8 @@
 
 Security operations automation on the Palo Alto firewall from the [Palo Alto Firewall Demo](./network-panos-workflow.md): look up a suspect IP, then block it at the firewall. The same workflow runs whether an analyst launches it from a survey, Event-Driven Ansible launches it from a SIEM alert, or an AI agent calls it through the AAP MCP server.
 
+For a plain-language explanation and presenter script, see the [SOC demo script](../panos/demoscript.md).
+
 ## Workflow
 
 ```mermaid
@@ -14,10 +16,14 @@ graph LR
     D["🔎 Enrich IP"] --> E["⛔ Block IP"]
   end
   E --> F["🔥 Firewall commit"]
+  D -. "open incident" .-> T["🎫 OpenFlake / ServiceNow"]
+  E -. "work notes + resolve" .-> T
 ```
 
 1. **Enrich IP** — Reads the firewall: is the IP already blocked, does it have active sessions, which security rule does its traffic to the web server match?
 2. **Block IP** — Creates an address object for the IP tagged `apd-blocked`, records the incident ID and requester on it, and commits. A dynamic address group (`APD-Blocked-IPs`) picks up every tagged object, and two deny rules at the top of the rulebase drop traffic to and from the group.
+
+**Ticketing (optional).** When the **OpenFlake** credential is filled in, Enrich IP opens an incident with its findings and passes the number (`soc_ticket_number`) to Block IP, which adds the result as work notes and resolves it. Block IP run on its own opens its own incident. The playbooks use `servicenow.itsm.incident`, so a ServiceNow instance works the same way through a credential that sets `SN_HOST`, `SN_USERNAME` and `SN_PASSWORD`. If the credential still says `REPLACEME`, ticketing is skipped; if OpenFlake errors, the job prints a note and carries on. Set `soc_ticket_enabled: false` to turn it off.
 
 Unblocking deletes the IP's address object. The group can be empty, and concurrent blocks never overwrite each other, because no step reads and rewrites a shared list.
 
@@ -25,6 +31,7 @@ Unblocking deletes the IP's address object. The group can be empty, and concurre
 
 - The [Palo Alto Firewall Demo](./network-panos-workflow.md) workflow has run, so the firewall, web server and **Palo Alto Firewall Admin** credential are in place
 - Run APD setup with the network category to create the templates below
+- For tickets: install [OpenFlake](../../infrastructure/docs/openflake.md) with **Infrastructure ǀ OpenFlake**, which fills in the **OpenFlake** credential
 - For the EDA path: run **NETWORK ǀ Panos ǀ Setup SOC EDA Response** once. It needs the **AAP Credential** to be an AAP administrator, because it creates EDA objects
 
 ## Job templates

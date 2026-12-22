@@ -8,6 +8,10 @@
 # empty without breaking the rules.
 #
 # Launched by an analyst (survey), by the SOC response workflow, or by an EDA rulebook.
+#
+# When the "OpenFlake" credential is attached (ServiceNow-compatible ITSM), the result is written
+# to the incident Enrich IP opened (soc_ticket_number), or to a new one when run on its own, and the
+# incident is resolved.
 - name: Block / unblock IP addresses on the Palo Alto firewall
   hosts: localhost  # API driven
   gather_facts: false
@@ -23,6 +27,11 @@
     panos_block_group: APD-Blocked-IPs
     panos_block_rule_inbound: APD Block List - Inbound
     panos_block_rule_outbound: APD Block List - Outbound
+    soc_ticket_enabled: true
+    soc_ticket_number: ""               # set by Enrich IP in the SOC workflow
+    # The OpenFlake credential sets SN_HOST; its placeholder value is REPLACEME until OpenFlake is installed.
+    _sn_host: "{{ lookup('ansible.builtin.env', 'SN_HOST') }}"
+    _ticketing: "{{ soc_ticket_enabled | bool and _sn_host | length > 0 and _sn_host != 'REPLACEME' }}"
     # Never block these (the demo's own VPC and private ranges); blocks narrower than /24 (IPv4)
     # or /48 (IPv6) are refused so a typo can't black-hole the internet.
     panos_block_protected_networks:
@@ -186,6 +195,51 @@
           panos_block_list: "{{ _blocked }}"
           panos_incident_id: "{{ panos_incident_id }}"
 
+    - name: Record the result in OpenFlake
+      when: _ticketing | bool
+      vars:
+        _blocked: >-
+          {{ r_blocked.gathered | selectattr('tag', 'defined') | selectattr('tag')
+             | selectattr('tag', 'contains', panos_block_tag) | map(attribute='value') | list }}
+        _verb: "{{ 'blocked' if panos_block_action == 'block' else 'unblocked' }}"
+        _result: >-
+          Ansible {{ _verb }} {{ _ips | join(', ') }} on the Palo Alto firewall
+          ({{ 'changed: ' ~ _changed_ips | join(', ') if _changed_ips else 'no change, already ' ~ _verb }};
+          {{ 'committed' if (_config_changed and panos_commit | bool) else 'nothing committed' }}).
+          {% if panos_block_action == 'block' %}Deny rules: {{ panos_block_rule_inbound }} / {{ panos_block_rule_outbound }}.{% endif %}
+          Currently blocked ({{ _blocked | length }}): {{ _blocked | join(', ') if _blocked else 'none' }}.
+          Reference {{ panos_incident_id | default('', true) or 'n/a' }}; {{ _launched_by }}.
+      block:
+        - name: Open an incident when none was passed in
+          when: soc_ticket_number | default('', true) | length == 0
+          register: r_new_ticket
+          servicenow.itsm.incident:
+            state: in_progress
+            short_description: "{{ ('IP ' ~ _verb ~ ': ' ~ _ips | join(', '))[:160] }}"
+            impact: medium
+            urgency: high
+            description: >-
+              {{ panos_block_action | capitalize }} requested through Ansible Automation Platform.
+              Reference: {{ panos_incident_id | default('', true) or 'n/a' }}.
+              Reason: {{ panos_block_reason | default('', true) or 'n/a' }}.
+            other:
+              category: network
+
+        - name: Add the result and resolve the incident
+          register: r_ticket
+          servicenow.itsm.incident:
+            number: "{{ soc_ticket_number | default('', true) or r_new_ticket.record.number }}"
+            state: resolved
+            close_code: Solved (Permanently)
+            close_notes: "{{ _result[:4000] }}"
+            other:
+              work_notes: "{{ _result[:4000] }}"
+
+      rescue:
+        - name: Note that the incident could not be updated
+          ansible.builtin.debug:
+            msg: "Could not update OpenFlake (the firewall change still applied): {{ ansible_failed_result.msg | default('unknown error') }}"
+
     - name: Report
       vars:
         _blocked: >-
@@ -196,3 +250,4 @@
           - "{{ panos_block_action | capitalize }}: {{ _changed_ips | join(', ') if _changed_ips else 'no change (already ' ~ panos_block_action ~ 'ed)' }}"
           - "{{ 'Committed' if (_config_changed and panos_commit | bool) else ('Not committed (panos_commit=false)' if _config_changed else 'Nothing to commit') }}"
           - "Currently blocked ({{ _blocked | length }}): {{ _blocked | join(', ') if _blocked else '(none)' }}"
+          - "OpenFlake incident: {{ r_ticket.record.number ~ ' (resolved)' if r_ticket.record.number is defined else 'none' }}"

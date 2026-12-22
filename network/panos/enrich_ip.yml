@@ -5,6 +5,9 @@
 # workflow node (Block IP) and any ticketing step can use them.
 #
 # Enrichment never fails the workflow: a lookup that errors is reported as unavailable.
+#
+# When the "OpenFlake" credential is attached (ServiceNow-compatible ITSM), this opens an incident
+# with the findings and publishes its number so Block IP can record the result and resolve it.
 - name: Enrich suspect IP addresses from the Palo Alto firewall
   hosts: localhost  # API driven
   gather_facts: false
@@ -16,6 +19,13 @@
     # Protected server and port used to answer "what would this IP's traffic hit?"
     panos_enrich_destination_ip: 10.0.1.20
     panos_enrich_destination_port: "80"
+    panos_incident_id: ""
+    panos_block_reason: ""
+    soc_ticket_enabled: true
+    # The OpenFlake credential sets SN_HOST; its placeholder value is REPLACEME until OpenFlake is installed.
+    _sn_host: "{{ lookup('ansible.builtin.env', 'SN_HOST') }}"
+    _ticketing: "{{ soc_ticket_enabled | bool and _sn_host | length > 0 and _sn_host != 'REPLACEME' }}"
+    _severity: "{{ ansible_eda.event.payload.severity | default('high') | lower }}"
     _ips: >-
       {{ (panos_block_ips.split(',') if panos_block_ips is string else panos_block_ips)
          | map('string') | map('trim') | reject('equalto', '') | unique | list }}
@@ -83,11 +93,48 @@
       loop_control:
         label: "{{ item.0 }}"
 
+    - name: Open an incident in OpenFlake
+      when: _ticketing | bool
+      block:
+        - name: Create incident with the findings
+          register: r_ticket
+          vars:
+            _job_id: "{{ tower_job_id | default(awx_job_id) | default('n/a') }}"
+            _requester: "{{ tower_user_name | default(awx_user_name) | default('unknown') }}"
+          servicenow.itsm.incident:
+            state: in_progress
+            short_description: "{{ ('Suspicious IP ' ~ _ips | join(', ') ~ ' - SOC containment')[:160] }}"
+            impact: "{{ 'high' if _severity == 'critical' else 'medium' }}"
+            urgency: high
+            description: |-
+              Source reference: {{ panos_incident_id | default('', true) or 'n/a' }}
+              Reason: {{ panos_block_reason | default('', true) or 'n/a' }}
+              Opened by Ansible Automation Platform (user {{ _requester }}, job {{ _job_id }}).
+
+              Firewall findings:
+              {% for f in _findings %}
+              - {{ f.ip }}: already blocked={{ 'yes' if f.already_blocked else 'no' }}, active sessions={{ f.active_sessions }}, matching rule={{ f.matching_rule }}
+              {% endfor %}
+
+              Next step: Block IP adds the containment result to this incident and resolves it.
+            other:
+              category: network
+
+      rescue:
+        - name: Note that the incident could not be opened
+          ansible.builtin.debug:
+            msg: "Could not open an OpenFlake incident (continuing without one): {{ ansible_failed_result.msg | default('unknown error') }}"
+
     - name: Publish findings for the next workflow node
       ansible.builtin.set_stats:
         data:
           panos_enrichment: "{{ _findings }}"
+          soc_ticket_number: "{{ r_ticket.record.number | default('') }}"
 
     - name: Report
       ansible.builtin.debug:
-        var: _findings
+        msg:
+          findings: "{{ _findings }}"
+          incident: >-
+            {{ r_ticket.record.number ~ ' opened in OpenFlake' if r_ticket.record.number is defined
+               else 'none (attach the OpenFlake credential to open one)' }}

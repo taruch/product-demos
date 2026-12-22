@@ -136,6 +136,7 @@ mock_modules:
   - servicenow.itsm.api_info
   - servicenow.itsm.configuration_item
   - servicenow.itsm.configuration_item_info
+  - servicenow.itsm.incident
 
 mock_roles:
   - redhat.insights.compliance

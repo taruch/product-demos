@@ -124,7 +124,60 @@ controller_credential_types:
         siem_event_stream_url: !unsafe '{{ event_stream_url }}'
         siem_event_stream_token: !unsafe '{{ event_stream_token }}'
 
+  # Same definition as infrastructure/setup.yml (keep in sync). Defined here too so the network
+  # setup works without the infrastructure setup; "Infrastructure | OpenFlake" fills in the credential.
+  - name: OpenFlake
+    description: >-
+      OpenFlake ITSM endpoint for AO CI/CD Pipeline (ServiceNow-compatible
+      Table API). Filled by Infrastructure | OpenFlake.
+    kind: cloud
+    inputs:
+      fields:
+        - id: instance_url
+          type: string
+          label: OpenFlake URL
+          help_text: Base URL with no trailing slash (example https://openflake.apps.example.com).
+        - id: username
+          type: string
+          label: Username
+          help_text: OpenFlake admin username (default admin).
+        - id: password
+          type: string
+          label: Password
+          secret: true
+      required:
+        - instance_url
+        - username
+        - password
+    injectors:
+      env:
+        SN_HOST: !unsafe '{{ instance_url }}'
+        SN_USERNAME: !unsafe '{{ username }}'
+        SN_PASSWORD: !unsafe '{{ password }}'
+        OPENFLAKE_INSTANCE_URL: !unsafe '{{ instance_url }}'
+        OPENFLAKE_USERNAME: !unsafe '{{ username }}'
+        OPENFLAKE_PASSWORD: !unsafe '{{ password }}'
+      extra_vars:
+        openflake_instance_url: !unsafe '{{ instance_url }}'
+        openflake_username: !unsafe '{{ username }}'
+        openflake_password: !unsafe '{{ password }}'
+        snow_instance_url: !unsafe '{{ instance_url }}'
+        snow_username: !unsafe '{{ username }}'
+        snow_password: !unsafe '{{ password }}'
+
 controller_credentials:
+  # state: exists never overwrites the values "Infrastructure | OpenFlake" published.
+  - name: OpenFlake
+    credential_type: OpenFlake
+    organization: Ansible Product Demos (APD)
+    description: >-
+      Updated automatically by Infrastructure | OpenFlake.
+    update_secrets: false
+    state: exists
+    inputs:
+      instance_url: REPLACEME
+      username: admin
+      password: REPLACEME
   - name: Palo Alto Firewall Admin
     description: Palo Alto administrator credentials used by the paloaltonetworks.panos collection
     organization: Ansible Product Demos (APD)
@@ -760,6 +813,7 @@ controller_templates:
     execution_environment: Product Demos EE
     credentials:
       - Palo Alto Firewall Admin
+      - OpenFlake  # optional: opens/resolves an incident when OpenFlake is installed
     allow_simultaneous: false  # serialize commits
     survey_enabled: true
     survey:
@@ -806,6 +860,7 @@ controller_templates:
     execution_environment: Product Demos EE
     credentials:
       - Palo Alto Firewall Admin
+      - OpenFlake  # optional: opens/resolves an incident when OpenFlake is installed
     survey_enabled: true
     survey:
       name: ''
