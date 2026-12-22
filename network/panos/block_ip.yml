@@ -202,18 +202,40 @@
           {{ r_blocked.gathered | selectattr('tag', 'defined') | selectattr('tag')
              | selectattr('tag', 'contains', panos_block_tag) | map(attribute='value') | list }}
         _verb: "{{ 'blocked' if panos_block_action == 'block' else 'unblocked' }}"
-        _result: >-
-          Ansible {{ _verb }} {{ _ips | join(', ') }} on the Palo Alto firewall
-          ({{ 'changed: ' ~ _changed_ips | join(', ') if _changed_ips else 'no change, already ' ~ _verb }};
-          {{ 'committed' if (_config_changed and panos_commit | bool) else 'nothing committed' }}).
-          {% if panos_block_action == 'block' %}Deny rules: {{ panos_block_rule_inbound }} / {{ panos_block_rule_outbound }}.{% endif %}
+        # Evaluated when used, so r_new_ticket (registered below) is available by then.
+        _ticket_number: "{{ soc_ticket_number | default('', true) or r_new_ticket.record.number | default('') }}"
+        _controller_url: "{{ lookup('ansible.builtin.env', 'AWX_HOST') | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}"
+        _job_id: "{{ tower_job_id | default(awx_job_id) | default('') }}"
+        _job_link: >-
+          {{ (_controller_url | regex_replace('/$', '') ~ '/execution/jobs/playbook/' ~ _job_id ~ '/output')
+             if (_controller_url | length > 0 and _job_id | string | length > 0) else '' }}
+        _result: |-
+          Ansible {{ _verb }} {{ _ips | join(', ') }} on the Palo Alto firewall ({{ 'changed: ' ~ _changed_ips | join(', ') if _changed_ips else 'no change, already ' ~ _verb }}; {{ 'committed' if (_config_changed and panos_commit | bool) else 'nothing committed' }}).
+          {% if panos_block_action == 'block' %}
+          Deny rules: {{ panos_block_rule_inbound }} / {{ panos_block_rule_outbound }}.
+          {% endif %}
           Currently blocked ({{ _blocked | length }}): {{ _blocked | join(', ') if _blocked else 'none' }}.
-          Reference {{ panos_incident_id | default('', true) or 'n/a' }}; {{ _launched_by }}.
+          Reference: {{ panos_incident_id | default('', true) or 'n/a' }}. Requested by: {{ tower_user_name | default(awx_user_name) | default('unknown') }}.
+          {% if _job_link | length > 0 %}
+          Ansible job: {{ _job_link }}
+          {% endif %}
+          {% if panos_block_action == 'block' %}
+
+          To unblock (for example, after a false positive):
+          1. In Ansible Automation Platform, launch the job template "NETWORK | Panos | Block IP".
+          2. IP addresses: {{ _ips | join(', ') }}
+          3. Action: unblock
+          4. Incident / ticket ID: {{ _ticket_number or (panos_incident_id | default('', true)) or 'this incident number' }}
+          The job removes the address object(s) from the APD-Blocked-IPs group, commits the firewall, and records the unblock in a new incident.
+          {% endif %}
       block:
         - name: Open an incident when none was passed in
           when: soc_ticket_number | default('', true) | length == 0
           register: r_new_ticket
           servicenow.itsm.incident:
+            # Known close codes; "" is what a new incident returns. Avoids "unknown value" warnings.
+            incident_mapping:
+              close_code: {"": "", "Solution provided": "Solution provided"}
             state: in_progress
             short_description: "{{ ('IP ' ~ _verb ~ ': ' ~ _ips | join(', '))[:160] }}"
             impact: medium
@@ -228,9 +250,12 @@
         - name: Add the result and resolve the incident
           register: r_ticket
           servicenow.itsm.incident:
-            number: "{{ soc_ticket_number | default('', true) or r_new_ticket.record.number }}"
+            # Known close codes; "" is what a new incident returns. Avoids "unknown value" warnings.
+            incident_mapping:
+              close_code: {"": "", "Solution provided": "Solution provided"}
+            number: "{{ _ticket_number }}"
             state: resolved
-            close_code: Solved (Permanently)
+            close_code: Solution provided
             close_notes: "{{ _result[:4000] }}"
             other:
               work_notes: "{{ _result[:4000] }}"

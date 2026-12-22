@@ -99,9 +99,16 @@
         - name: Create incident with the findings
           register: r_ticket
           vars:
-            _job_id: "{{ tower_job_id | default(awx_job_id) | default('n/a') }}"
             _requester: "{{ tower_user_name | default(awx_user_name) | default('unknown') }}"
+            _controller_url: "{{ lookup('ansible.builtin.env', 'AWX_HOST') | default(lookup('ansible.builtin.env', 'CONTROLLER_HOST'), true) }}"
+            _job_id: "{{ tower_job_id | default(awx_job_id) | default('') }}"
+            _job_link: >-
+              {{ (_controller_url | regex_replace('/$', '') ~ '/execution/jobs/playbook/' ~ _job_id ~ '/output')
+                 if (_controller_url | length > 0 and _job_id | string | length > 0) else '' }}
           servicenow.itsm.incident:
+            # Known close codes; "" is what a new incident returns. Avoids "unknown value" warnings.
+            incident_mapping:
+              close_code: {"": "", "Solution provided": "Solution provided"}
             state: in_progress
             short_description: "{{ ('Suspicious IP ' ~ _ips | join(', ') ~ ' - SOC containment')[:160] }}"
             impact: "{{ 'high' if _severity == 'critical' else 'medium' }}"
@@ -109,7 +116,10 @@
             description: |-
               Source reference: {{ panos_incident_id | default('', true) or 'n/a' }}
               Reason: {{ panos_block_reason | default('', true) or 'n/a' }}
-              Opened by Ansible Automation Platform (user {{ _requester }}, job {{ _job_id }}).
+              Opened by Ansible Automation Platform for {{ _requester }}.
+              {% if _job_link | length > 0 %}
+              Ansible job: {{ _job_link }}
+              {% endif %}
 
               Firewall findings:
               {% for f in _findings %}
