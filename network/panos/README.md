@@ -45,8 +45,8 @@ Run the "APD | single-demo setup" job template and choose the "network" category
 | Job Template | NETWORK \| Panos \| Simulate SIEM Alert |
 | Workflow Job Template | NETWORK \| Panos \| SOC Block IP Response |
 
-> [!WARNING]
-> Re-running the network setup resets the "Palo Alto Bastion" and "Palo Alto Firewall Admin" credentials to placeholder values. Run it before the "Demo Firewall Workflow", not after.
+> [!NOTE]
+> Re-running the setup is safe after the firewall is deployed: the credentials are only created when missing, never reset, so the values the "Demo Firewall Workflow" filled in are kept.
 
 ## Demo workflow job template
 

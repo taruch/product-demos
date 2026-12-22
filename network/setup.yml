@@ -178,10 +178,14 @@ controller_credentials:
       instance_url: REPLACEME
       username: admin
       password: REPLACEME
+  # state: exists creates these on first setup but never overwrites them, so re-running the
+  # setup after "NETWORK | Panos | Deploy" filled them in doesn't reset them to REPLACEME.
   - name: Palo Alto Firewall Admin
     description: Palo Alto administrator credentials used by the paloaltonetworks.panos collection
     organization: Ansible Product Demos (APD)
     credential_type: Palo Alto Networks Provider
+    update_secrets: false
+    state: exists
     inputs:
       panos_ip_address: REPLACEME
       panos_username: admin
@@ -191,12 +195,15 @@ controller_credentials:
     organization: Ansible Product Demos (APD)
     credential_type: SIEM Event Stream
     update_secrets: false
+    state: exists
     inputs:
       event_stream_url: REPLACEME
   - name: Palo Alto Bastion
     description: Palo Alto Bastion credential for supporting SSH proxy implementation
     organization: Ansible Product Demos (APD)
     credential_type: SSH Proxy
+    update_secrets: false
+    state: exists
     inputs:
       ssh_proxy_host: REPLACEME
       ssh_proxy_username: ec2-user
